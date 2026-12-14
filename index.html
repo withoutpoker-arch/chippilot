@@ -2012,6 +2012,39 @@
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[m]));
         }
-    </script>
+   (async function loadLiveMarketData() {
+  try {
+    const res = await fetch('./data/market_data.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const live = await res.json();
+    if (!live || !Array.isArray(live.stocks) || live.stocks.length === 0) return;
+
+    // 同步更新全域股票清單與三大法人彙總
+    window.LIVE_MARKET_DATA = live;
+    if (typeof stocks !== 'undefined' && Array.isArray(stocks)) {
+      stocks.length = 0;
+      live.stocks.forEach((s) => stocks.push(s));
+    }
+    if (typeof marketSummary !== 'undefined' && live.institutionalSummaryLots) {
+      marketSummary.foreign = live.institutionalSummaryLots.foreign;
+      marketSummary.trust = live.institutionalSummaryLots.trust;
+      marketSummary.dealer = live.institutionalSummaryLots.dealer;
+      if (live.tradeDate) marketSummary.tradeDate = live.tradeDate;
+    }
+
+    // 更新頁面上的資料日期與真實資料提示文字
+    const badgeText = `證交所真實盤後資料（交易日：${live.tradeDate || ''}｜更新：${live.updatedAt || ''}）`;
+    document.querySelectorAll('[data-live-status], .data-status-badge, #dataStatus').forEach((el) => {
+      el.textContent = badgeText;
+    });
+
+    // 若頁面有既有的渲染函式，依名稱自動呼叫刷新畫面
+    if (typeof renderAll === 'function') renderAll();
+    else if (typeof renderDashboard === 'function') renderDashboard();
+    else if (typeof renderStockTable === 'function') renderStockTable();
+  } catch (err) {
+    console.warn('使用內建資料（尚未取得即時 JSON）:', err);
+  }
+})(); </script>
 </body>
 </html>
