@@ -1,0 +1,2017 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChipRadar 籌碼雷達 | 台灣股市籌碼分析與選股儀表板</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                    },
+                    colors: {
+                        bgDark: '#0b0e14',
+                        cardDark: '#131722',
+                        cardHover: '#1a202e',
+                        borderDark: '#232a3b',
+                        twRed: '#ef4444',      // 台股紅（上漲/買超）
+                        twRedBg: 'rgba(239, 68, 68, 0.14)',
+                        twGreen: '#10b981',    // 台股綠（下跌/賣超）
+                        twGreenBg: 'rgba(16, 185, 129, 0.14)',
+                        accentBlue: '#3b82f6',
+                        accentCyan: '#06b6d4'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0b0e14;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b0e14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2a3245;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b4661;
+        }
+        /* 雷達掃描動畫 */
+        @keyframes pulseRadar {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.08); opacity: 0.3; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+        .radar-ping {
+            animation: pulseRadar 2.2s infinite ease-in-out;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-500/30 selection:text-blue-200">
+
+    <!-- 頂部全域導覽列 -->
+    <header class="sticky top-0 z-40 bg-[#0e121b]/95 backdrop-blur-md border-b border-borderDark">
+        <div class="max-w-[1440px] mx-auto px-3 sm:px-6">
+            <div class="flex flex-wrap items-center justify-between h-auto py-2.5 lg:h-16 gap-3">
+                
+                <!-- 品牌 Logo -->
+                <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('radar')">
+                    <div class="relative flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 shadow-lg shadow-blue-500/20">
+                        <span class="absolute inset-0 rounded-xl border border-cyan-300/60 radar-ping"></span>
+                        <i class="fa-solid fa-satellite-dish text-white text-base"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-lg tracking-tight text-white">ChipRadar</span>
+                            <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">籌碼雷達</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 hidden sm:block">台股主力動向與法人籌碼追蹤系統</p>
+                    </div>
+                </div>
+
+                <!-- 大盤即時指標跑馬燈摘要 (桌面/平板) -->
+                <div class="hidden xl:flex items-center gap-5 px-4 py-1.5 rounded-xl bg-cardDark border border-borderDark text-xs tabular-nums">
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400">加權指數</span>
+                        <span class="font-semibold text-twRed">23,486.52</span>
+                        <span class="px-1.5 py-0.5 rounded bg-twRedBg text-twRed font-medium">▲ 184.25 (+0.79%)</span>
+                    </div>
+                    <div class="h-3.5 w-[1px] bg-borderDark"></div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400">櫃買指數</span>
+                        <span class="font-semibold text-twRed">264.18</span>
+                        <span class="px-1.5 py-0.5 rounded bg-twRedBg text-twRed font-medium">▲ 1.92 (+0.73%)</span>
+                    </div>
+                    <div class="h-3.5 w-[1px] bg-borderDark"></div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400">三大法人合計</span>
+                        <span class="font-semibold text-twRed">+248.6 億</span>
+                    </div>
+                </div>
+
+                <!-- 個股搜尋框 -->
+                <div class="relative w-full sm:w-72 md:w-80">
+                    <div class="relative flex items-center">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 text-slate-400 text-xs"></i>
+                        <input 
+                            type="text" 
+                            id="stockSearchInput" 
+                            placeholder="搜尋代號或股名 (如 2330, 台積電, 鴻海)..." 
+                            autocomplete="off"
+                            class="w-full bg-cardDark hover:bg-cardHover focus:bg-cardHover text-sm text-white placeholder-slate-400 pl-9 pr-8 py-2 rounded-xl border border-borderDark focus:border-blue-500 focus:outline-none transition-colors"
+                        >
+                        <button id="clearSearchBtn" class="hidden absolute right-3 text-slate-400 hover:text-white text-xs">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <!-- 搜尋自動完成下拉選單 -->
+                    <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-1.5 bg-[#161c2a] border border-borderDark rounded-xl shadow-2xl overflow-hidden z-50 max-h-72 overflow-y-auto">
+                        <!-- JS 動態填入搜尋結果 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 功能分頁導覽列 (Tab Bar) -->
+            <div class="flex items-center justify-between border-t border-borderDark/60 pt-1 overflow-x-auto no-scrollbar">
+                <nav class="flex space-x-1 sm:space-x-2" aria-label="Tabs">
+                    <button onclick="switchTab('radar')" id="tab-radar" class="tab-btn active flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium border-b-2 border-blue-500 text-white whitespace-nowrap transition-all">
+                        <i class="fa-solid fa-radar text-blue-400"></i>
+                        <span>總覽與雷達掃描</span>
+                    </button>
+                    <button onclick="switchTab('analysis')" id="tab-analysis" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition-all">
+                        <i class="fa-solid fa-chart-column text-cyan-400"></i>
+                        <span>個股籌碼深度分析</span>
+                        <span id="navCurrentStockBadge" class="ml-1 px-1.5 py-0.5 text-[11px] rounded bg-slate-800 text-slate-300 font-mono">2330</span>
+                    </button>
+                    <button onclick="switchTab('screener')" id="tab-screener" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition-all">
+                        <i class="fa-solid fa-filter text-amber-400"></i>
+                        <span>多維度條件選股器</span>
+                    </button>
+                </nav>
+
+                <!-- 行動版大盤精簡狀態 -->
+                <div class="flex xl:hidden items-center gap-2 text-xs tabular-nums pl-3 whitespace-nowrap">
+                    <span class="text-slate-400">加權</span>
+                    <span class="text-twRed font-semibold">23,486 (+0.79%)</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 + 右側自選追蹤側邊欄 -->
+    <div class="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-5 flex flex-col lg:flex-row gap-5">
+        
+        <!-- 左側主要工作區 -->
+        <main class="flex-1 min-w-0">
+
+            <!-- ========================================== -->
+            <!-- 分頁 1：總覽與雷達掃描 (Radar Dashboard)      -->
+            <!-- ========================================== -->
+            <section id="view-radar" class="space-y-5">
+                
+                <!-- 三大法人買賣超總覽卡片 (4欄) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                    <!-- 外資 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl p-4 hover:border-slate-700 transition-all">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-blue-400"></span>外資及陸資 (今日)
+                            </span>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-twRedBg text-twRed font-medium">連 3 買</span>
+                        </div>
+                        <div class="text-2xl font-bold text-twRed tabular-nums tracking-tight">+194.82 <span class="text-xs font-normal text-slate-400">億元</span></div>
+                        <div class="mt-2.5 pt-2.5 border-t border-borderDark/80 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">近 5 日累計</span>
+                            <span class="font-semibold text-twRed tabular-nums">+512.40 億</span>
+                        </div>
+                    </div>
+
+                    <!-- 投信 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl p-4 hover:border-slate-700 transition-all">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span>投信法人 (今日)
+                            </span>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-twRedBg text-twRed font-medium">連 14 買</span>
+                        </div>
+                        <div class="text-2xl font-bold text-twRed tabular-nums tracking-tight">+68.35 <span class="text-xs font-normal text-slate-400">億元</span></div>
+                        <div class="mt-2.5 pt-2.5 border-t border-borderDark/80 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">近 5 日累計</span>
+                            <span class="font-semibold text-twRed tabular-nums">+289.15 億</span>
+                        </div>
+                    </div>
+
+                    <!-- 自營商 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl p-4 hover:border-slate-700 transition-all">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-purple-400"></span>自營商合計 (今日)
+                            </span>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-twGreenBg text-twGreen font-medium">避險調節</span>
+                        </div>
+                        <div class="text-2xl font-bold text-twGreen tabular-nums tracking-tight">-14.57 <span class="text-xs font-normal text-slate-400">億元</span></div>
+                        <div class="mt-2.5 pt-2.5 border-t border-borderDark/80 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">近 5 日累計</span>
+                            <span class="font-semibold text-twRed tabular-nums">+34.80 億</span>
+                        </div>
+                    </div>
+
+                    <!-- 融資融券與大盤籌碼溫度計 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl p-4 hover:border-slate-700 transition-all">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-cyan-400"></span>大盤籌碼多空溫度
+                            </span>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-medium">偏多格局</span>
+                        </div>
+                        <div class="flex items-baseline gap-2">
+                            <span class="text-2xl font-bold text-white tabular-nums">78</span>
+                            <span class="text-xs text-slate-400">/ 100 分</span>
+                        </div>
+                        <div class="mt-2.5 pt-2.5 border-t border-borderDark/80 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">大盤融資餘額</span>
+                            <span class="font-semibold text-twRed tabular-nums">3,184 億 (+12.4億)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 籌碼異常雷達即時訊號快訊 -->
+                <div class="bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                                <i class="fa-solid fa-bolt"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-base font-bold text-white">籌碼異常雷達即時訊號</h2>
+                                <p class="text-xs text-slate-400">AI 自動偵測法人連續買超轉折、主力大單集中度飆升與千張大戶增持標的</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs bg-[#0e121b] p-1 rounded-xl border border-borderDark" id="signalFilterGroup">
+                            <button onclick="filterRadarSignals('ALL')" class="signal-filter-btn active px-2.5 py-1 rounded-lg bg-blue-600 text-white font-medium transition">全部訊號</button>
+                            <button onclick="filterRadarSignals('INST')" class="signal-filter-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">法人連買</button>
+                            <button onclick="filterRadarSignals('WHALE')" class="signal-filter-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">大戶/集中度</button>
+                        </div>
+                    </div>
+
+                    <div id="radarSignalsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <!-- JS 動態生成雷達訊號卡片 -->
+                    </div>
+                </div>
+
+                <!-- 熱門籌碼排行雙欄卡片：外資買超 Top 5 & 投信連買 Top 5 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    
+                    <!-- 外資買超 Top 5 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl overflow-hidden flex flex-col">
+                        <div class="px-4 py-3.5 border-b border-borderDark flex items-center justify-between bg-[#151a27]">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span>
+                                <h3 class="font-bold text-sm sm:text-base text-white">外資今日買超 Top 5</h3>
+                            </div>
+                            <span class="text-xs text-slate-400">點擊個股查看深度籌碼</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="text-[11px] text-slate-400 border-b border-borderDark/70 bg-[#111520]">
+                                        <th class="py-2.5 px-3.5 font-medium">股票名稱</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">現價</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">漲跌幅</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">外資買超(張)</th>
+                                        <th class="py-2.5 px-3.5 text-right font-medium">連買</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="foreignTopTable" class="divide-y divide-borderDark/60 text-sm tabular-nums">
+                                    <!-- JS 動態生成 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 投信連買 Top 5 -->
+                    <div class="bg-cardDark border border-borderDark rounded-2xl overflow-hidden flex flex-col">
+                        <div class="px-4 py-3.5 border-b border-borderDark flex items-center justify-between bg-[#151a27]">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>
+                                <h3 class="font-bold text-sm sm:text-base text-white">投信連買與認養 Top 5</h3>
+                            </div>
+                            <span class="text-xs text-slate-400">點擊個股查看深度籌碼</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="text-[11px] text-slate-400 border-b border-borderDark/70 bg-[#111520]">
+                                        <th class="py-2.5 px-3.5 font-medium">股票名稱</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">現價</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">漲跌幅</th>
+                                        <th class="py-2.5 px-3 text-right font-medium">投信買超(張)</th>
+                                        <th class="py-2.5 px-3.5 text-right font-medium">連買天數</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="trustTopTable" class="divide-y divide-borderDark/60 text-sm tabular-nums">
+                                    <!-- JS 動態生成 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- 分頁 2：個股籌碼深度分析 (Stock Analysis)    -->
+            <!-- ========================================== -->
+            <section id="view-analysis" class="hidden space-y-5">
+                
+                <!-- 快速切換熱門標的膠囊列 -->
+                <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                    <span class="text-xs text-slate-400 whitespace-nowrap mr-1"><i class="fa-solid fa-fire text-amber-400 mr-1"></i>熱門剖析：</span>
+                    <div id="quickStockPills" class="flex items-center gap-1.5">
+                        <!-- JS 動態生成 -->
+                    </div>
+                </div>
+
+                <!-- 個股核心標頭與籌碼綜合評分儀表 -->
+                <div class="bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-6">
+                    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+                        
+                        <!-- 左側：股名、現價、多空標籤 -->
+                        <div class="space-y-3">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <h1 id="detailStockName" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">台積電</h1>
+                                <span id="detailStockCode" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 font-mono text-sm font-semibold border border-slate-700">2330</span>
+                                <span id="detailStockSector" class="px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-400 text-xs font-medium border border-blue-500/30">半導體 / 晶圓代工</span>
+                                <button id="detailWatchlistBtn" onclick="toggleCurrentStockWatchlist()" class="ml-auto sm:ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all">
+                                    <i class="fa-regular fa-star"></i>
+                                    <span>加入自選</span>
+                                </button>
+                            </div>
+
+                            <div class="flex flex-wrap items-baseline gap-4 tabular-nums">
+                                <span id="detailPrice" class="text-3xl sm:text-4xl font-bold text-twRed">1,085.0</span>
+                                <div id="detailChangeGroup" class="flex items-center gap-2 text-base font-semibold text-twRed">
+                                    <span>▲ 25.0</span>
+                                    <span>(+2.36%)</span>
+                                </div>
+                                <span class="text-xs text-slate-400">成交量：<strong id="detailVolume" class="text-slate-200">42,815</strong> 張</span>
+                            </div>
+
+                            <!-- 動態多空訊號標籤列 -->
+                            <div id="detailTags" class="flex flex-wrap gap-2 pt-1">
+                                <!-- JS 動態生成標籤 -->
+                            </div>
+                        </div>
+
+                        <!-- 右側：籌碼雷達五維綜合評分 -->
+                        <div class="flex flex-col sm:flex-row items-center gap-4 bg-[#0e121b] border border-borderDark rounded-2xl p-3.5 sm:px-5">
+                            <div class="w-32 h-32 relative flex-shrink-0">
+                                <canvas id="radarScoreChart"></canvas>
+                            </div>
+                            <div class="text-center sm:text-left space-y-1.5 min-w-[175px]">
+                                <div class="text-xs text-slate-400 font-medium">ChipRadar 籌碼綜合評分</div>
+                                <div class="flex items-baseline justify-center sm:justify-start gap-2">
+                                    <span id="detailScore" class="text-3xl font-extrabold text-twRed tabular-nums">88</span>
+                                    <span class="text-xs text-slate-400">/ 100 分</span>
+                                    <span id="detailScoreVerdict" class="px-2 py-0.5 rounded text-xs font-bold bg-twRedBg text-twRed">強力多頭</span>
+                                </div>
+                                <p id="detailScoreDesc" class="text-xs text-slate-400 leading-relaxed">
+                                    外資與投信同步大幅買超，千張大戶持股連增，主力籌碼高度集中。
+                                </p>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- 個股關鍵籌碼數據摘要條 -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-borderDark/80 tabular-nums">
+                        <div class="bg-[#0e121b]/70 rounded-xl p-3 border border-borderDark/60">
+                            <div class="text-xs text-slate-400 mb-1">今日三大法人合計</div>
+                            <div id="statInstTotal" class="text-base sm:text-lg font-bold text-twRed">+18,420 張</div>
+                        </div>
+                        <div class="bg-[#0e121b]/70 rounded-xl p-3 border border-borderDark/60">
+                            <div class="text-xs text-slate-400 mb-1">近 5 日主力集中度</div>
+                            <div id="statConc5d" class="text-base sm:text-lg font-bold text-twRed">+14.8%</div>
+                        </div>
+                        <div class="bg-[#0e121b]/70 rounded-xl p-3 border border-borderDark/60">
+                            <div class="text-xs text-slate-400 mb-1">400張以上大戶持股</div>
+                            <div id="statBigHolder" class="text-base sm:text-lg font-bold text-white">86.4% <span class="text-xs text-twRed">(+0.62%)</span></div>
+                        </div>
+                        <div class="bg-[#0e121b]/70 rounded-xl p-3 border border-borderDark/60">
+                            <div class="text-xs text-slate-400 mb-1">券資比 (軋空指標)</div>
+                            <div id="statShortRatio" class="text-base sm:text-lg font-bold text-amber-400">12.4%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 互動式圖表 1 & 2 雙欄或堆疊 -->
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                    
+                    <!-- 圖表 1：近 20 日股價走勢與三大法人買賣超副圖 (佔 7 欄) -->
+                    <div class="xl:col-span-7 bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-5 flex flex-col">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <div>
+                                <h3 class="text-base font-bold text-white">近 20 日收盤價與三大法人買賣超</h3>
+                                <p class="text-xs text-slate-400">折線為收盤價(右軸)，柱狀為法人買賣超張數(左軸)</p>
+                            </div>
+                            <!-- 切換顯示特定法人 -->
+                            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                <button onclick="toggleInstDataset('foreign')" id="btn-ds-foreign" class="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/40 font-medium transition">
+                                    <span class="inline-block w-2 h-2 rounded-full bg-blue-400 mr-1"></span>外資
+                                </button>
+                                <button onclick="toggleInstDataset('trust')" id="btn-ds-trust" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-medium transition">
+                                    <span class="inline-block w-2 h-2 rounded-full bg-amber-400 mr-1"></span>投信
+                                </button>
+                                <button onclick="toggleInstDataset('dealer')" id="btn-ds-dealer" class="px-2.5 py-1 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/40 font-medium transition">
+                                    <span class="inline-block w-2 h-2 rounded-full bg-purple-400 mr-1"></span>自營商
+                                </button>
+                            </div>
+                        </div>
+                        <div class="relative h-72 sm:h-80 w-full">
+                            <canvas id="priceInstChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- 圖表 2：籌碼集中度與大戶/散戶持股比例趨勢 (佔 5 欄) -->
+                    <div class="xl:col-span-5 bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-5 flex flex-col">
+                        <div class="flex items-start justify-between gap-2 mb-4">
+                            <div>
+                                <h3 class="text-base font-bold text-white">大戶 vs 散戶持股比例趨勢</h3>
+                                <p class="text-xs text-slate-400">近 8 週集保戶股權分散表 (400張大戶 vs 50張以下散戶)</p>
+                            </div>
+                            <span id="conc20dBadge" class="px-2.5 py-1 rounded-lg bg-twRedBg text-twRed text-xs font-semibold tabular-nums whitespace-nowrap">
+                                20日集中度 +9.4%
+                            </span>
+                        </div>
+                        <div class="relative h-72 sm:h-80 w-full">
+                            <canvas id="holderTrendChart"></canvas>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- 關鍵券商分點進出明細表 (買超 Top 5 vs 賣超 Top 5) -->
+                <div class="bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h3 class="text-base font-bold text-white">今日關鍵券商分點進出明細 (主力追蹤)</h3>
+                            <p class="text-xs text-slate-400">統計當日買超與賣超前 5 大券商分點張數與成交均價，掌握隔日沖與波段主力成本</p>
+                        </div>
+                        <div class="text-xs text-slate-400 bg-[#0e121b] px-3 py-1.5 rounded-xl border border-borderDark tabular-nums">
+                            前 5 大買超合計：<span id="brokerNetBuySum" class="text-twRed font-bold">+8,420</span> 張 ｜ 前 5 大賣超合計：<span id="brokerNetSellSum" class="text-twGreen font-bold">-4,190</span> 張
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <!-- 買超前 5 大分點 -->
+                        <div class="border border-borderDark rounded-xl overflow-hidden">
+                            <div class="bg-twRedBg/60 px-3.5 py-2 border-b border-borderDark flex items-center justify-between">
+                                <span class="text-xs font-bold text-twRed"><i class="fa-solid fa-arrow-trend-up mr-1.5"></i>買超主力分點 Top 5</span>
+                                <span class="text-[11px] text-slate-300">單位：張 / 元</span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
+                                    <thead>
+                                        <tr class="text-[11px] text-slate-400 bg-[#10141f] border-b border-borderDark">
+                                            <th class="py-2 px-3">券商分點</th>
+                                            <th class="py-2 px-2.5 text-right">買進</th>
+                                            <th class="py-2 px-2.5 text-right">賣出</th>
+                                            <th class="py-2 px-2.5 text-right">買超</th>
+                                            <th class="py-2 px-3 text-right">均價</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="brokerBuyTable" class="divide-y divide-borderDark/60">
+                                        <!-- JS 動態生成 -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 賣超前 5 大分點 -->
+                        <div class="border border-borderDark rounded-xl overflow-hidden">
+                            <div class="bg-twGreenBg/60 px-3.5 py-2 border-b border-borderDark flex items-center justify-between">
+                                <span class="text-xs font-bold text-twGreen"><i class="fa-solid fa-arrow-trend-down mr-1.5"></i>賣超調節分點 Top 5</span>
+                                <span class="text-[11px] text-slate-300">單位：張 / 元</span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
+                                    <thead>
+                                        <tr class="text-[11px] text-slate-400 bg-[#10141f] border-b border-borderDark">
+                                            <th class="py-2 px-3">券商分點</th>
+                                            <th class="py-2 px-2.5 text-right">買進</th>
+                                            <th class="py-2 px-2.5 text-right">賣出</th>
+                                            <th class="py-2 px-2.5 text-right">賣超</th>
+                                            <th class="py-2 px-3 text-right">均價</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="brokerSellTable" class="divide-y divide-borderDark/60">
+                                        <!-- JS 動態生成 -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- ========================================== -->
+            <!-- 分頁 3：條件選股器 (Chip Screener)          -->
+            <!-- ========================================== -->
+            <section id="view-screener" class="hidden space-y-5">
+                
+                <!-- 篩選條件設定面板 -->
+                <div class="bg-cardDark border border-borderDark rounded-2xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-sliders text-amber-400"></i>
+                                <span>多維度籌碼條件選股器</span>
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-0.5">自由勾選法人連買、主力集中度、大戶增持與量能條件，即時過濾強勢籌碼股</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="resetScreenerFilters()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-medium transition">
+                                <i class="fa-solid fa-rotate-left mr-1"></i>重置條件
+                            </button>
+                            <button onclick="applyPresetStrong()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs text-white font-medium shadow-md shadow-blue-600/20 transition">
+                                <i class="fa-solid fa-wand-magic-sparkles mr-1"></i>土洋合作飆股預設
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 可勾選條件卡片網格 -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" id="screenerCheckboxes">
+                        
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-foreign3d" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" checked onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">外資連續買超 ≥ 3 日</div>
+                                <div class="text-xs text-slate-400 mt-0.5">外資波段回補，具國際資金動能</div>
+                            </div>
+                        </label>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-trust3d" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">投信連續買超 ≥ 3 日</div>
+                                <div class="text-xs text-slate-400 mt-0.5">本土投信認養作帳，籌碼穩定度高</div>
+                            </div>
+                        </label>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-conc10" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">近 5 日籌碼集中度 > 10%</div>
+                                <div class="text-xs text-slate-400 mt-0.5">買盤高度集中於少數關鍵主力分點</div>
+                            </div>
+                        </label>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-bigHolderUp" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" checked onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">400張大戶持股比例增加</div>
+                                <div class="text-xs text-slate-400 mt-0.5">籌碼由散戶流向大戶，大股東偏多</div>
+                            </div>
+                        </label>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-vol5k" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" checked onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">今日成交量 > 5,000 張</div>
+                                <div class="text-xs text-slate-400 mt-0.5">確保流動性充足，避免冷門低量股</div>
+                            </div>
+                        </label>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e121b] border border-borderDark hover:border-blue-500/50 cursor-pointer transition select-none">
+                            <input type="checkbox" id="cond-score80" class="screener-cond mt-0.5 w-4 h-4 rounded accent-blue-500" onchange="runScreener()">
+                            <div>
+                                <div class="text-sm font-semibold text-white">ChipRadar 綜合評分 ≥ 80 分</div>
+                                <div class="text-xs text-slate-400 mt-0.5">多維度籌碼指標全面轉強標的</div>
+                            </div>
+                        </label>
+
+                    </div>
+                </div>
+
+                <!-- 篩選結果表格 -->
+                <div class="bg-cardDark border border-borderDark rounded-2xl overflow-hidden">
+                    <div class="px-4 py-3.5 border-b border-borderDark flex flex-wrap items-center justify-between gap-2 bg-[#151a27]">
+                        <div class="flex items-center gap-2">
+                            <h3 class="font-bold text-sm sm:text-base text-white">符合條件標的清單</h3>
+                            <span id="screenerResultCount" class="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold tabular-nums">0 檔</span>
+                        </div>
+                        <span class="text-xs text-slate-400">點擊欄位標題可排序 ｜ 點擊列可進入深度分析</span>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse tabular-nums">
+                            <thead>
+                                <tr class="text-xs text-slate-400 border-b border-borderDark bg-[#111520] select-none">
+                                    <th class="py-3 px-4 font-medium">代號 / 名稱</th>
+                                    <th onclick="sortScreener('price')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">現價 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('changePct')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">漲跌幅 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('foreignStreak')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">外資連買 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('trustStreak')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">投信連買 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('conc5d')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">5日集中度 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('bigHolderDiff')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">大戶增減 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th onclick="sortScreener('score')" class="py-3 px-3 text-right font-medium cursor-pointer hover:text-white">雷達評分 <i class="fa-solid fa-sort text-[10px] ml-0.5"></i></th>
+                                    <th class="py-3 px-4 text-center font-medium">自選</th>
+                                </tr>
+                            </thead>
+                            <tbody id="screenerTableBody" class="divide-y divide-borderDark/60 text-sm">
+                                <!-- JS 動態生成 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </section>
+
+        </main>
+
+        <!-- 右側固定側邊欄：自選追蹤清單 (Watchlist) -->
+        <aside class="w-full lg:w-72 xl:w-80 flex-shrink-0">
+            <div class="bg-cardDark border border-borderDark rounded-2xl p-4 lg:sticky lg:top-24">
+                <div class="flex items-center justify-between pb-3 mb-3 border-b border-borderDark">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-star text-amber-400 text-sm"></i>
+                        <h3 class="font-bold text-sm text-white">我的籌碼自選追蹤</h3>
+                    </div>
+                    <span id="watchlistCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono">4</span>
+                </div>
+
+                <div id="watchlistContainer" class="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+                    <!-- JS 動態生成自選股卡片 -->
+                </div>
+
+                <!-- 側邊欄籌碼小百科提示 -->
+                <div class="mt-4 pt-3.5 border-t border-borderDark/80">
+                    <div class="bg-[#0e121b] rounded-xl p-3 border border-borderDark/70 text-xs space-y-1.5">
+                        <div class="font-semibold text-blue-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-circle-info"></i> 籌碼雷達判讀心法
+                        </div>
+                        <p class="text-slate-400 leading-relaxed">
+                            當<span class="text-slate-200 font-medium">「投信連買 + 400張大戶增持 + 5日集中度 > 10%」</span>同時出現，代表籌碼正從散戶往法人集中，為波段強勢股常見特徵。
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- Toast 提示訊息框 (取代 alert) -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-[#1b2234] border border-blue-500/40 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-sm">
+            <i id="toastIcon" class="fa-solid fa-circle-check text-blue-400"></i>
+            <span id="toastMessage">已加入自選追蹤</span>
+        </div>
+    </div>
+
+    <!-- 頁尾免責聲明 -->
+    <footer class="mt-auto border-t border-borderDark bg-[#090c12] py-5 px-4 sm:px-6 text-center text-xs text-slate-500">
+        <div class="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-slate-400 font-medium">
+                <i class="fa-solid fa-satellite-dish text-blue-500"></i>
+                <span>ChipRadar 籌碼雷達 — 台灣股市籌碼分析系統</span>
+            </div>
+            <p class="text-slate-500">
+                ※ 籌碼分析介面展示原型，數據為模擬教學用途，實際即時報價與籌碼資料需串接證交所/櫃買中心或金融數據 API。投資有風險，請審慎評估。
+            </p>
+        </div>
+    </footer>
+
+    <!-- ========================================== -->
+    <!-- JavaScript 核心資料庫與互動圖表引擎          -->
+    <!-- ========================================== -->
+    <script>
+        // 1. 台灣代表性個股籌碼模擬資料庫 (10檔熱門權值、AI、航運、金融股)
+        const STOCK_DATABASE = [
+            {
+                code: "2330",
+                name: "台積電",
+                sector: "半導體",
+                price: 1085.0,
+                change: 25.0,
+                changePct: 2.36,
+                volume: 42815,
+                foreignToday: 15820,
+                foreignStreak: 4,
+                trustToday: 2840,
+                trustStreak: 9,
+                dealerToday: -240,
+                conc5d: 14.8,
+                conc20d: 9.4,
+                bigHolderPct: 86.4,
+                bigHolderDiff: 0.62,
+                shortRatio: 12.4,
+                score: 91,
+                verdict: "強力多頭",
+                desc: "外資與投信同步大幅買超，400張大戶持股連增，主力籌碼高度集中。",
+                tags: ["土洋合作", "外資連4買", "投信連9買", "大戶增持"],
+                radarMetrics: [94, 90, 88, 92, 85], // [外資動能, 投信認養, 主力集中, 大戶籌碼, 價量結構]
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [1025,1030,1020,1015,1035,1030,1015,1005,995,1000,1035,1055,1070,1075,1065,1060,1050,1045,1060,1085],
+                foreign20d: [-4200,3100,-5800,-3200,6400,-2100,-7500,-8900,-6200,2800,12400,9800,7600,4100,-3200,-1800,4500,6200,11200,15820],
+                trust20d: [850,920,1100,640,1250,980,1420,1650,1120,890,1540,1820,2100,1450,960,1180,1640,2150,2480,2840],
+                dealer20d: [-320,410,-520,-180,620,-410,-890,-650,-310,450,1120,840,520,-210,-480,-190,320,540,710,-240],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [84.9,85.1,85.0,84.8,85.3,85.6,85.8,86.4],
+                retailHolder8w: [9.8,9.7,9.8,10.0,9.6,9.4,9.2,8.8],
+                brokersBuy: [
+                    { name: "摩根大通", buy: 6420, sell: 1120, net: 5300, avg: 1081.5 },
+                    { name: "美林證券", buy: 5180, sell: 1450, net: 3730, avg: 1082.0 },
+                    { name: "瑞士信貸", buy: 3890, sell: 980, net: 2910, avg: 1079.8 },
+                    { name: "元大-台北", buy: 2940, sell: 1210, net: 1730, avg: 1083.2 },
+                    { name: "富邦-建國", buy: 2150, sell: 840, net: 1310, avg: 1080.5 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 1840, sell: 4620, net: -2780, avg: 1084.0 },
+                    { name: "摩根士丹利", buy: 2110, sell: 4190, net: -2080, avg: 1078.5 },
+                    { name: "統一-敦南", buy: 620, sell: 1980, net: -1360, avg: 1082.4 },
+                    { name: "群益金鼎-大安", buy: 480, sell: 1590, net: -1110, avg: 1081.0 },
+                    { name: "永豐金-敦北", buy: 510, sell: 1420, net: -910, avg: 1083.5 }
+                ]
+            },
+            {
+                code: "2317",
+                name: "鴻海",
+                sector: "AI伺服器 / 代工",
+                price: 214.5,
+                change: 6.5,
+                changePct: 3.13,
+                volume: 68420,
+                foreignToday: 19450,
+                foreignStreak: 5,
+                trustToday: 3420,
+                trustStreak: 6,
+                dealerToday: 1180,
+                conc5d: 16.2,
+                conc20d: 11.5,
+                bigHolderPct: 74.8,
+                bigHolderDiff: 0.85,
+                shortRatio: 8.6,
+                score: 89,
+                verdict: "強力多頭",
+                desc: "三大法人同步大買，GB200 出貨題材帶動外資連5日回補，集中度飆升。",
+                tags: ["三大法人齊買", "外資買超冠軍", "集中度>15%", "大戶增持"],
+                radarMetrics: [92, 86, 91, 88, 87],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [202,204,206,203,201,198,196,195,197,199,202,205,204,203,201,203,205,206,208,214.5],
+                foreign20d: [-3200,2400,4100,-2800,-4500,-6200,-5100,-3400,1800,3200,6800,5400,-1200,-2100,-1500,4800,7200,9600,13400,19450],
+                trust20d: [420,680,950,310,-240,510,840,1120,1450,1680,1920,1540,890,640,1120,1840,2150,2680,3120,3420],
+                dealer20d: [-180,320,450,-390,-510,-420,-280,190,420,610,890,740,-210,-320,180,540,680,820,950,1180],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [72.6,72.9,73.1,72.8,73.2,73.6,73.95,74.8],
+                retailHolder8w: [18.4,18.2,18.0,18.3,17.9,17.5,17.1,16.4],
+                brokersBuy: [
+                    { name: "高盛證券", buy: 8920, sell: 1420, net: 7500, avg: 213.2 },
+                    { name: "摩根士丹利", buy: 7450, sell: 1890, net: 5560, avg: 213.8 },
+                    { name: "美林證券", buy: 5620, sell: 1240, net: 4380, avg: 214.0 },
+                    { name: "凱基-信義", buy: 3410, sell: 920, net: 2490, avg: 212.9 },
+                    { name: "富邦-新店", buy: 2680, sell: 740, net: 1940, avg: 213.5 }
+                ],
+                brokersSell: [
+                    { name: "元大-館前", buy: 1920, sell: 5480, net: -3560, avg: 214.2 },
+                    { name: "凱基-台北", buy: 2450, sell: 5320, net: -2870, avg: 214.6 },
+                    { name: "永豐金-松山", buy: 840, sell: 2610, net: -1770, avg: 213.4 },
+                    { name: "國泰-綜合", buy: 910, sell: 2340, net: -1430, avg: 213.9 },
+                    { name: "兆豐-大同", buy: 520, sell: 1780, net: -1260, avg: 214.1 }
+                ]
+            },
+            {
+                code: "2454",
+                name: "聯發科",
+                sector: "IC設計",
+                price: 1390.0,
+                change: 35.0,
+                changePct: 2.58,
+                volume: 9840,
+                foreignToday: 2640,
+                foreignStreak: 3,
+                trustToday: 980,
+                trustStreak: 12,
+                dealerToday: 145,
+                conc5d: 13.5,
+                conc20d: 10.2,
+                bigHolderPct: 82.1,
+                bigHolderDiff: 0.48,
+                shortRatio: 6.2,
+                score: 86,
+                verdict: "波段偏多",
+                desc: "投信連續12日穩健買超認養，外資轉買推升股價突破前波整理區間。",
+                tags: ["投信連12買", "高價千金股", "主力集中"],
+                radarMetrics: [82, 95, 85, 84, 84],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [1280,1295,1285,1270,1290,1310,1295,1285,1275,1295,1320,1335,1340,1330,1325,1335,1345,1340,1355,1390],
+                foreign20d: [-840,620,-450,-920,780,1120,-640,-780,-520,690,1450,1180,420,-380,-490,320,-210,890,1540,2640],
+                trust20d: [210,340,280,-120,390,450,380,410,520,640,710,680,590,480,520,610,740,820,890,980],
+                dealer20d: [-90,120,-60,-110,140,180,-80,-95,60,110,220,160,80,-70,-50,90,110,130,160,145],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [80.5,80.7,80.9,80.8,81.1,81.4,81.62,82.1],
+                retailHolder8w: [11.2,11.0,10.9,11.0,10.8,10.6,10.4,10.0],
+                brokersBuy: [
+                    { name: "瑞銀證券", buy: 1420, sell: 310, net: 1110, avg: 1384.0 },
+                    { name: "摩根大通", buy: 1180, sell: 290, net: 890, avg: 1385.5 },
+                    { name: "元大-台北", buy: 840, sell: 190, net: 650, avg: 1382.0 },
+                    { name: "富邦-台北", buy: 620, sell: 140, net: 480, avg: 1386.0 },
+                    { name: "凱基-市政", buy: 510, sell: 120, net: 390, avg: 1383.5 }
+                ],
+                brokersSell: [
+                    { name: "美林證券", buy: 420, sell: 1290, net: -870, avg: 1387.0 },
+                    { name: "凱基-台北", buy: 580, sell: 1240, net: -660, avg: 1389.0 },
+                    { name: "群益金鼎-南京", buy: 190, sell: 640, net: -450, avg: 1385.0 },
+                    { name: "統一-城中", buy: 140, sell: 490, net: -350, avg: 1384.5 },
+                    { name: "永豐金-忠孝", buy: 120, sell: 410, net: -290, avg: 1386.5 }
+                ]
+            },
+            {
+                code: "2382",
+                name: "廣達",
+                sector: "AI伺服器",
+                price: 298.5,
+                change: 8.5,
+                changePct: 2.93,
+                volume: 28650,
+                foreignToday: 6840,
+                foreignStreak: 3,
+                trustToday: 2450,
+                trustStreak: 15,
+                dealerToday: 420,
+                conc5d: 15.4,
+                conc20d: 12.1,
+                bigHolderPct: 78.5,
+                bigHolderDiff: 0.74,
+                shortRatio: 14.8,
+                score: 90,
+                verdict: "強力多頭",
+                desc: "投信連續15日重倉鎖碼，外資近3日加速回補，券資比達14.8%具軋空潛力。",
+                tags: ["投信連15買", "軋空潛力", "外資回補", "集中度飆升"],
+                radarMetrics: [88, 96, 90, 89, 87],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [282,284,281,278,280,276,274,275,279,283,286,288,287,285,284,286,288,287,290,298.5],
+                foreign20d: [-1800,950,-1200,-2400,840,-1950,-2100,-840,1250,1840,2940,2150,-640,-980,-420,1640,980,2450,4120,6840],
+                trust20d: [450,520,610,380,490,720,840,950,1120,1280,1450,1390,1180,1050,1240,1580,1790,1980,2210,2450],
+                dealer20d: [-120,180,-150,-240,110,-190,-140,80,210,340,480,390,-110,-160,90,280,310,360,390,420],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [76.2,76.5,76.7,76.6,77.0,77.4,77.76,78.5],
+                retailHolder8w: [15.8,15.6,15.5,15.6,15.3,15.0,14.7,14.1],
+                brokersBuy: [
+                    { name: "摩根士丹利", buy: 3840, sell: 620, net: 3220, avg: 296.8 },
+                    { name: "花旗環球", buy: 2950, sell: 540, net: 2410, avg: 297.2 },
+                    { name: "元大-台北", buy: 2140, sell: 480, net: 1660, avg: 296.5 },
+                    { name: "凱基-信義", buy: 1680, sell: 390, net: 1290, avg: 297.5 },
+                    { name: "國泰-敦南", buy: 1320, sell: 310, net: 1010, avg: 297.0 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 1120, sell: 2980, net: -1860, avg: 298.0 },
+                    { name: "美林證券", buy: 940, sell: 2450, net: -1510, avg: 296.4 },
+                    { name: "富邦-仁愛", buy: 420, sell: 1480, net: -1060, avg: 297.6 },
+                    { name: "永豐金-南京", buy: 360, sell: 1190, net: -830, avg: 297.1 },
+                    { name: "統一-內湖", buy: 280, sell: 940, net: -660, avg: 297.8 }
+                ]
+            },
+            {
+                code: "2603",
+                name: "長榮",
+                sector: "貨櫃航運",
+                price: 228.0,
+                change: 4.5,
+                changePct: 2.01,
+                volume: 34120,
+                foreignToday: 8420,
+                foreignStreak: 6,
+                trustToday: 1890,
+                trustStreak: 8,
+                dealerToday: 310,
+                conc5d: 12.6,
+                conc20d: 8.9,
+                bigHolderPct: 71.2,
+                bigHolderDiff: 0.55,
+                shortRatio: 16.5,
+                score: 85,
+                verdict: "高殖利率多頭",
+                desc: "高股息ETF換股預期帶動投信連8買，外資連6日加碼，券資比高達16.5%。",
+                tags: ["外資連6買", "投信連8買", "高券資比16.5%", "高殖利率"],
+                radarMetrics: [87, 89, 82, 83, 84],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [212,215,214,216,218,215,213,214,217,219,221,220,218,217,219,221,222,223,223.5,228],
+                foreign20d: [1200,2400,-1100,1800,2600,-2400,-1800,950,2100,2800,3200,-950,-1400,820,2450,3680,4520,5840,6920,8420],
+                trust20d: [-240,320,410,580,640,210,-180,450,680,820,940,760,420,690,980,1240,1420,1650,1780,1890],
+                dealer20d: [140,280,-120,210,320,-290,-180,110,240,310,380,-110,-160,120,240,290,340,380,290,310],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [69.4,69.6,69.8,69.7,70.1,70.4,70.65,71.2],
+                retailHolder8w: [21.5,21.3,21.1,21.2,20.9,20.6,20.3,19.8],
+                brokersBuy: [
+                    { name: "美林證券", buy: 4120, sell: 840, net: 3280, avg: 226.8 },
+                    { name: "元大-館前", buy: 3450, sell: 720, net: 2730, avg: 227.1 },
+                    { name: "摩根大通", buy: 2890, sell: 610, net: 2280, avg: 226.5 },
+                    { name: "富邦-建國", buy: 1940, sell: 450, net: 1490, avg: 227.4 },
+                    { name: "群益金鼎-大安", buy: 1520, sell: 380, net: 1140, avg: 227.0 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 1480, sell: 3920, net: -2440, avg: 227.8 },
+                    { name: "永豐金-敦北", buy: 820, sell: 2450, net: -1630, avg: 227.2 },
+                    { name: "統一-敦南", buy: 640, sell: 1890, net: -1250, avg: 227.5 },
+                    { name: "國泰-綜合", buy: 510, sell: 1540, net: -1030, avg: 226.9 },
+                    { name: "兆豐-竹科", buy: 390, sell: 1210, net: -820, avg: 227.3 }
+                ]
+            },
+            {
+                code: "3231",
+                name: "緯創",
+                sector: "AI伺服器",
+                price: 118.5,
+                change: 3.5,
+                changePct: 3.04,
+                volume: 51240,
+                foreignToday: 11250,
+                foreignStreak: 3,
+                trustToday: 2140,
+                trustStreak: 7,
+                dealerToday: 680,
+                conc5d: 11.8,
+                conc20d: 7.5,
+                bigHolderPct: 64.2,
+                bigHolderDiff: 0.42,
+                shortRatio: 11.2,
+                score: 83,
+                verdict: "轉強突破",
+                desc: "外資連3日大舉回補突破季線反壓，投信同步加碼7日，量價齊揚。",
+                tags: ["外資連3買", "投信連7買", "爆量突破"],
+                radarMetrics: [85, 84, 81, 80, 86],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [112,113,111.5,110,111,109.5,108,108.5,110,111.5,113,114,113.5,112.5,112,113,114,113.5,115,118.5],
+                foreign20d: [-2400,1500,-1800,-3100,1200,-2800,-3400,900,1800,2400,3600,2100,-1100,-1600,-800,1900,1400,4800,7600,11250],
+                trust20d: [180,240,-120,-180,290,340,420,510,640,780,890,740,520,680,890,1120,1380,1640,1890,2140],
+                dealer20d: [-210,190,-180,-290,150,-240,-190,120,240,310,420,280,-140,-190,110,240,320,450,560,680],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [62.8,63.0,62.9,62.7,63.1,63.4,63.78,64.2],
+                retailHolder8w: [27.4,27.2,27.3,27.5,27.1,26.8,26.4,25.9],
+                brokersBuy: [
+                    { name: "瑞銀證券", buy: 5420, sell: 980, net: 4440, avg: 117.8 },
+                    { name: "高盛證券", buy: 4180, sell: 840, net: 3340, avg: 118.0 },
+                    { name: "元大-台北", buy: 3120, sell: 710, net: 2410, avg: 117.5 },
+                    { name: "凱基-信義", buy: 2240, sell: 520, net: 1720, avg: 118.1 },
+                    { name: "富邦-新竹", buy: 1840, sell: 460, net: 1380, avg: 117.9 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 1890, sell: 4820, net: -2930, avg: 118.3 },
+                    { name: "摩根士丹利", buy: 1420, sell: 3640, net: -2220, avg: 117.6 },
+                    { name: "永豐金-松山", buy: 740, sell: 2180, net: -1440, avg: 118.0 },
+                    { name: "群益金鼎-大安", buy: 610, sell: 1790, net: -1180, avg: 117.7 },
+                    { name: "國泰-館前", buy: 480, sell: 1420, net: -940, avg: 118.2 }
+                ]
+            },
+            {
+                code: "2881",
+                name: "富邦金",
+                sector: "金控",
+                price: 92.8,
+                change: 1.4,
+                changePct: 1.53,
+                volume: 24680,
+                foreignToday: 9640,
+                foreignStreak: 7,
+                trustToday: 1520,
+                trustStreak: 11,
+                dealerToday: 290,
+                conc5d: 14.1,
+                conc20d: 10.8,
+                bigHolderPct: 81.6,
+                bigHolderDiff: 0.38,
+                shortRatio: 3.4,
+                score: 84,
+                verdict: "穩健多頭",
+                desc: "獲利創高吸引外資連7日買超、投信連11日認養，大型金控籌碼極為安定。",
+                tags: ["外資連7買", "投信連11買", "金融領頭羊"],
+                radarMetrics: [88, 90, 84, 85, 78],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [88.5,88.8,88.6,88.2,88.9,89.2,89.0,88.7,89.1,89.5,90.0,90.4,90.2,90.1,90.5,90.8,91.1,91.0,91.4,92.8],
+                foreign20d: [1200,1800,-900,-1400,2100,2800,-800,-1100,1600,2400,3200,2900,-600,1400,2800,3900,4800,6200,7800,9640],
+                trust20d: [310,420,380,290,450,520,480,410,590,680,740,810,690,780,890,1020,1180,1290,1410,1520],
+                dealer20d: [80,120,-60,-90,140,180,-70,-50,110,160,210,190,-40,90,150,210,240,260,280,290],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [80.2,80.4,80.5,80.4,80.7,80.9,81.22,81.6],
+                retailHolder8w: [11.5,11.4,11.3,11.4,11.1,10.9,10.7,10.3],
+                brokersBuy: [
+                    { name: "摩根大通", buy: 4210, sell: 640, net: 3570, avg: 92.4 },
+                    { name: "富邦-總公司", buy: 3480, sell: 520, net: 2960, avg: 92.5 },
+                    { name: "美林證券", buy: 2640, sell: 490, net: 2150, avg: 92.3 },
+                    { name: "元大-台北", buy: 1820, sell: 380, net: 1440, avg: 92.6 },
+                    { name: "國泰-敦南", buy: 1410, sell: 290, net: 1120, avg: 92.5 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 980, sell: 2840, net: -1860, avg: 92.7 },
+                    { name: "永豐金-敦北", buy: 640, sell: 1920, net: -1280, avg: 92.4 },
+                    { name: "統一-敦南", buy: 480, sell: 1490, net: -1010, avg: 92.6 },
+                    { name: "群益金鼎-南京", buy: 390, sell: 1180, net: -790, avg: 92.5 },
+                    { name: "兆豐-大同", buy: 310, sell: 940, net: -630, avg: 92.6 }
+                ]
+            },
+            {
+                code: "3017",
+                name: "奇鋐",
+                sector: "AI散熱",
+                price: 684.0,
+                change: 22.0,
+                changePct: 3.32,
+                volume: 11450,
+                foreignToday: 1890,
+                foreignStreak: 4,
+                trustToday: 840,
+                trustStreak: 16,
+                dealerToday: 195,
+                conc5d: 17.6,
+                conc20d: 13.8,
+                bigHolderPct: 76.9,
+                bigHolderDiff: 0.92,
+                shortRatio: 15.2,
+                score: 92,
+                verdict: "強力多頭",
+                desc: "水冷散熱需求強勁，投信連續16日重兵集結，5日集中度高達17.6%冠居族群。",
+                tags: ["投信連16買", "集中度17.6%", "大戶激增", "水冷龍頭"],
+                radarMetrics: [86, 98, 95, 93, 89],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [625,632,628,620,630,638,635,630,636,642,650,655,652,648,645,652,658,655,662,684],
+                foreign20d: [-420,380,-290,-540,410,620,-310,-420,280,540,890,720,-240,-380,-190,480,690,940,1320,1890],
+                trust20d: [180,220,260,-90,310,380,420,460,510,580,640,610,540,490,560,620,690,740,790,840],
+                dealer20d: [-60,90,-40,-80,110,140,-50,-60,70,110,160,130,-40,-70,50,110,140,160,180,195],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [74.1,74.5,74.8,74.7,75.1,75.5,75.98,76.9],
+                retailHolder8w: [17.2,16.9,16.7,16.8,16.5,16.2,15.8,15.0],
+                brokersBuy: [
+                    { name: "摩根士丹利", buy: 1240, sell: 210, net: 1030, avg: 679.5 },
+                    { name: "元大-台北", buy: 980, sell: 180, net: 800, avg: 680.2 },
+                    { name: "瑞銀證券", buy: 820, sell: 160, net: 660, avg: 681.0 },
+                    { name: "凱基-信義", buy: 640, sell: 140, net: 500, avg: 678.8 },
+                    { name: "富邦-建國", buy: 510, sell: 110, net: 400, avg: 680.5 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 420, sell: 1180, net: -760, avg: 683.0 },
+                    { name: "美林證券", buy: 340, sell: 920, net: -580, avg: 681.5 },
+                    { name: "統一-敦南", buy: 180, sell: 590, net: -410, avg: 682.0 },
+                    { name: "群益金鼎-大安", buy: 140, sell: 460, net: -320, avg: 681.2 },
+                    { name: "永豐金-松山", buy: 110, sell: 380, net: -270, avg: 682.4 }
+                ]
+            },
+            {
+                code: "2303",
+                name: "聯電",
+                sector: "晶圓代工",
+                price: 44.2,
+                change: -0.65,
+                changePct: -1.45,
+                volume: 58920,
+                foreignToday: -18450,
+                foreignStreak: -6,
+                trustToday: 1420,
+                trustStreak: 5,
+                dealerToday: -480,
+                conc5d: -9.8,
+                conc20d: -7.2,
+                bigHolderPct: 68.4,
+                bigHolderDiff: -0.54,
+                shortRatio: 4.1,
+                score: 42,
+                verdict: "土洋對作偏空",
+                desc: "成熟製程受外資連續6日提款調節，雖有投信高股息買盤承接，但整體籌碼偏弱。",
+                tags: ["外資連6賣", "土洋對作", "大戶減持"],
+                radarMetrics: [28, 74, 35, 38, 40],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [47.2,47.0,46.8,46.5,46.7,46.2,45.8,45.5,45.6,45.9,46.1,45.8,45.5,45.3,45.1,44.9,44.8,44.7,44.85,44.2],
+                foreign20d: [-4500,-3200,-5100,-6200,2400,-7800,-8400,-4200,1800,3100,2400,-4800,-6200,-5400,-7100,-9200,-11400,-13800,-15200,-18450],
+                trust20d: [420,510,380,290,450,620,740,810,690,540,480,390,520,640,780,920,1080,1210,1340,1420],
+                dealer20d: [-210,-180,-240,-310,140,-420,-380,-190,110,180,140,-260,-310,-280,-350,-410,-460,-520,-490,-480],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [70.4,70.1,69.9,69.8,69.5,69.2,68.94,68.4],
+                retailHolder8w: [21.2,21.5,21.7,21.8,22.1,22.4,22.7,23.2],
+                brokersBuy: [
+                    { name: "元大-館前", buy: 5420, sell: 1120, net: 4300, avg: 44.3 },
+                    { name: "富邦-建國", buy: 4180, sell: 980, net: 3200, avg: 44.25 },
+                    { name: "凱基-信義", buy: 3240, sell: 840, net: 2400, avg: 44.35 },
+                    { name: "國泰-綜合", buy: 2680, sell: 720, net: 1960, avg: 44.2 },
+                    { name: "永豐金-敦北", buy: 2140, sell: 610, net: 1530, avg: 44.3 }
+                ],
+                brokersSell: [
+                    { name: "摩根大通", buy: 1420, sell: 8940, net: -7520, avg: 44.25 },
+                    { name: "美林證券", buy: 1180, sell: 6820, net: -5640, avg: 44.3 },
+                    { name: "高盛證券", buy: 940, sell: 5410, net: -4470, avg: 44.2 },
+                    { name: "瑞銀證券", buy: 820, sell: 4290, net: -3470, avg: 44.35 },
+                    { name: "摩根士丹利", buy: 710, sell: 3680, net: -2970, avg: 44.25 }
+                ]
+            },
+            {
+                code: "2308",
+                name: "台達電",
+                sector: "電源與AI基礎設施",
+                price: 412.0,
+                change: 9.0,
+                changePct: 2.23,
+                volume: 12840,
+                foreignToday: 3420,
+                foreignStreak: 4,
+                trustToday: 1120,
+                trustStreak: 10,
+                dealerToday: 180,
+                conc5d: 13.9,
+                conc20d: 10.6,
+                bigHolderPct: 84.5,
+                bigHolderDiff: 0.45,
+                shortRatio: 5.8,
+                score: 87,
+                verdict: "穩健多頭",
+                desc: "AI資料中心電源架構升級受惠股，投信連10買且大戶持股穩定攀升至84.5%。",
+                tags: ["投信連10買", "外資連4買", "大戶高持股84.5%"],
+                radarMetrics: [86, 91, 86, 89, 83],
+                dates20d: ["11/18","11/19","11/20","11/21","11/22","11/25","11/26","11/27","11/28","11/29","12/02","12/03","12/04","12/05","12/06","12/09","12/10","12/11","12/12","12/13"],
+                prices20d: [388,390,389,386,391,394,392,390,393,396,400,402,401,399,398,400,402,401,403,412],
+                foreign20d: [-620,480,-340,-710,590,820,-410,-520,390,680,1120,940,-310,-450,-220,640,980,1540,2480,3420],
+                trust20d: [240,310,280,-110,360,420,390,350,480,540,620,590,510,480,560,680,790,890,990,1120],
+                dealer20d: [-80,110,-50,-90,120,150,-60,-70,80,120,180,150,-50,-60,70,120,140,160,170,180],
+                weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+                bigHolder8w: [82.8,83.0,83.1,83.0,83.4,83.7,84.05,84.5],
+                retailHolder8w: [9.6,9.5,9.4,9.5,9.2,9.0,8.8,8.4],
+                brokersBuy: [
+                    { name: "瑞士信貸", buy: 1640, sell: 280, net: 1360, avg: 410.5 },
+                    { name: "摩根大通", buy: 1380, sell: 240, net: 1140, avg: 411.0 },
+                    { name: "元大-台北", buy: 940, sell: 190, net: 750, avg: 410.2 },
+                    { name: "富邦-台北", buy: 720, sell: 150, net: 570, avg: 411.2 },
+                    { name: "凱基-市政", buy: 580, sell: 120, net: 460, avg: 410.8 }
+                ],
+                brokersSell: [
+                    { name: "凱基-台北", buy: 490, sell: 1420, net: -930, avg: 411.5 },
+                    { name: "美林證券", buy: 410, sell: 1180, net: -770, avg: 410.9 },
+                    { name: "統一-城中", buy: 210, sell: 680, net: -470, avg: 411.2 },
+                    { name: "群益金鼎-大安", buy: 180, sell: 540, net: -360, avg: 411.0 },
+                    { name: "永豐金-忠孝", buy: 140, sell: 420, net: -280, avg: 411.4 }
+                ]
+            }
+        ];
+
+        // 2. 雷達異常訊號即時快訊資料
+        const RADAR_SIGNALS = [
+            {
+                id: 1,
+                type: "WHALE",
+                time: "13:28",
+                code: "3017",
+                name: "奇鋐",
+                badge: "集中度飆升",
+                badgeColor: "red",
+                title: "投信連 16 買且 5 日集中度達 17.6%，千張大戶本週大增 0.92%",
+                metric: "評分 92"
+            },
+            {
+                id: 2,
+                type: "INST",
+                time: "13:25",
+                code: "2317",
+                name: "鴻海",
+                badge: "外資大買轉折",
+                badgeColor: "red",
+                title: "外資今日爆買 19,450 張居全市場第一，三大法人同步買超突破月線",
+                metric: "+24,050 張"
+            },
+            {
+                id: 3,
+                type: "INST",
+                time: "13:19",
+                code: "2382",
+                name: "廣達",
+                badge: "土洋合作軋空",
+                badgeColor: "amber",
+                title: "投信連 15 日鎖碼不放，外資連 3 買助攻，券資比攀升至 14.8%",
+                metric: "券資比 14.8%"
+            },
+            {
+                id: 4,
+                type: "WHALE",
+                time: "13:12",
+                code: "2330",
+                name: "台積電",
+                badge: "主力大單集中",
+                badgeColor: "red",
+                title: "摩根大通、美林聯手買超逾 9,000 張，400張大戶持股升至 86.4%",
+                metric: "評分 91"
+            },
+            {
+                id: 5,
+                type: "INST",
+                time: "13:04",
+                code: "2603",
+                name: "長榮",
+                badge: "高券資比軋空",
+                badgeColor: "amber",
+                title: "外資連 6 買、投信連 8 買，融券空單持續增加推升券資比達 16.5%",
+                metric: "連 6 買"
+            },
+            {
+                id: 6,
+                type: "WHALE",
+                time: "12:51",
+                code: "2303",
+                name: "聯電",
+                badge: "外資連續調節",
+                badgeColor: "green",
+                title: "外資連 6 日賣超累計逾 6 萬張，400張大戶持股下滑 0.54%，籌碼轉弱",
+                metric: "-18,450 張"
+            }
+        ];
+
+        // 3. 應用程式狀態管理
+        let currentStockCode = "2330";
+        let watchlist = ["2330", "2317", "2382", "3017"];
+        let priceInstChartInstance = null;
+        let holderTrendChartInstance = null;
+        let radarScoreChartInstance = null;
+        let datasetVisibility = { foreign: true, trust: true, dealer: true };
+        let screenerSortState = { key: "score", asc: false };
+
+        // 4. 初始化應用程式
+        document.addEventListener("DOMContentLoaded", () => {
+            initSearchBox();
+            renderRadarSignals("ALL");
+            renderTopRankings();
+            renderWatchlist();
+            renderQuickStockPills();
+            selectStock("2330", false); // 預設載入 2330 台積電但不切換分頁
+            runScreener();
+        });
+
+        // 5. 分頁切換邏輯
+        function switchTab(tabName) {
+            const views = ["radar", "analysis", "screener"];
+            views.forEach(v => {
+                const viewEl = document.getElementById(`view-${v}`);
+                const tabBtn = document.getElementById(`tab-${v}`);
+                if (v === tabName) {
+                    viewEl.classList.remove("hidden");
+                    tabBtn.classList.add("active", "border-blue-500", "text-white");
+                    tabBtn.classList.remove("border-transparent", "text-slate-400");
+                } else {
+                    viewEl.classList.add("hidden");
+                    tabBtn.classList.remove("active", "border-blue-500", "text-white");
+                    tabBtn.classList.add("border-transparent", "text-slate-400");
+                }
+            });
+
+            // 若切換到個股深度分析，重新調整 Chart.js 尺寸避免隱藏容器渲染異常
+            if (tabName === "analysis") {
+                setTimeout(() => {
+                    if (priceInstChartInstance) priceInstChartInstance.resize();
+                    if (holderTrendChartInstance) holderTrendChartInstance.resize();
+                    if (radarScoreChartInstance) radarScoreChartInstance.resize();
+                }, 50);
+            }
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        // 6. 頂部搜尋框與自動完成
+        function initSearchBox() {
+            const input = document.getElementById("stockSearchInput");
+            const dropdown = document.getElementById("searchDropdown");
+            const clearBtn = document.getElementById("clearSearchBtn");
+
+            function updateDropdown(query) {
+                const q = query.trim().toLowerCase();
+                clearBtn.classList.toggle("hidden", q.length === 0);
+
+                const matches = q === "" 
+                    ? STOCK_DATABASE.slice(0, 6) 
+                    : STOCK_DATABASE.filter(s => s.code.includes(q) || s.name.toLowerCase().includes(q) || s.sector.toLowerCase().includes(q));
+
+                if (matches.length === 0) {
+                    dropdown.innerHTML = `<div class="p-4 text-xs text-slate-400 text-center">找不到符合「${escapeHtml(query)}」的台股標的</div>`;
+                } else {
+                    dropdown.innerHTML = matches.map(s => {
+                        const isUp = s.change >= 0;
+                        const colorClass = isUp ? "text-twRed" : "text-twGreen";
+                        const sign = isUp ? "+" : "";
+                        return `
+                            <div onclick="handleSearchSelect('${s.code}')" class="flex items-center justify-between px-3.5 py-2.5 hover:bg-cardHover cursor-pointer border-b border-borderDark/50 last:border-0 transition">
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-mono font-bold text-blue-400 text-xs">${s.code}</span>
+                                        <span class="font-semibold text-white text-sm">${s.name}</span>
+                                        <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">${s.sector}</span>
+                                    </div>
+                                </div>
+                                <div class="text-right tabular-nums">
+                                    <div class="text-sm font-bold ${colorClass}">${s.price.toFixed(1)}</div>
+                                    <div class="text-[11px] ${colorClass}">${sign}${s.changePct.toFixed(2)}%</div>
+                                </div>
+                            </div>
+                        `;
+                    }).join("");
+                }
+                dropdown.classList.remove("hidden");
+            }
+
+            input.addEventListener("focus", () => updateDropdown(input.value));
+            input.addEventListener("input", () => updateDropdown(input.value));
+            clearBtn.addEventListener("click", () => {
+                input.value = "";
+                updateDropdown("");
+                input.focus();
+            });
+
+            document.addEventListener("click", (e) => {
+                if (!input.contains(e.target) && !dropdown.contains(e.target) && !clearBtn.contains(e.target)) {
+                    dropdown.classList.add("hidden");
+                }
+            });
+        }
+
+        function handleSearchSelect(code) {
+            document.getElementById("searchDropdown").classList.add("hidden");
+            document.getElementById("stockSearchInput").value = "";
+            document.getElementById("clearSearchBtn").classList.add("hidden");
+            selectStock(code, true);
+        }
+
+        // 7. 渲染雷達異常訊號快訊
+        function renderRadarSignals(filterType) {
+            // 更新按鈕狀態
+            document.querySelectorAll(".signal-filter-btn").forEach(btn => {
+                btn.classList.remove("bg-blue-600", "text-white", "font-medium");
+                btn.classList.add("text-slate-400");
+            });
+            event?.target?.classList?.add("bg-blue-600", "text-white", "font-medium");
+            event?.target?.classList?.remove("text-slate-400");
+
+            const container = document.getElementById("radarSignalsContainer");
+            const list = filterType === "ALL" ? RADAR_SIGNALS : RADAR_SIGNALS.filter(s => s.type === filterType);
+
+            container.innerHTML = list.map(sig => {
+                let badgeStyle = "bg-twRedBg text-twRed border-twRed/30";
+                if (sig.badgeColor === "amber") badgeStyle = "bg-amber-500/15 text-amber-300 border-amber-500/30";
+                if (sig.badgeColor === "green") badgeStyle = "bg-twGreenBg text-twGreen border-twGreen/30";
+
+                return `
+                    <div onclick="selectStock('${sig.code}', true)" class="group bg-[#0e121b] hover:bg-[#161c2b] border border-borderDark hover:border-blue-500/50 rounded-xl p-3.5 cursor-pointer transition-all flex flex-col justify-between gap-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[11px] font-mono text-slate-500">${sig.time}</span>
+                                <span class="font-mono font-bold text-blue-400 text-xs">${sig.code}</span>
+                                <span class="font-bold text-white text-sm group-hover:text-blue-300 transition">${sig.name}</span>
+                                <span class="text-[11px] px-2 py-0.5 rounded-md border font-medium ${badgeStyle}">${sig.badge}</span>
+                            </div>
+                            <span class="text-xs font-bold tabular-nums text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded">${sig.metric}</span>
+                        </div>
+                        <p class="text-xs text-slate-300 leading-relaxed">${sig.title}</p>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function filterRadarSignals(type) {
+            renderRadarSignals(type);
+        }
+
+        // 8. 渲染外資買超 Top 5 & 投信連買 Top 5
+        function renderTopRankings() {
+            const foreignTop5 = [...STOCK_DATABASE]
+                .sort((a, b) => b.foreignToday - a.foreignToday)
+                .slice(0, 5);
+
+            const trustTop5 = [...STOCK_DATABASE]
+                .sort((a, b) => b.trustStreak - a.trustStreak)
+                .slice(0, 5);
+
+            document.getElementById("foreignTopTable").innerHTML = foreignTop5.map(s => {
+                const isUp = s.change >= 0;
+                const priceColor = isUp ? "text-twRed" : "text-twGreen";
+                return `
+                    <tr onclick="selectStock('${s.code}', true)" class="hover:bg-cardHover cursor-pointer transition">
+                        <td class="py-3 px-3.5">
+                            <div class="font-bold text-white">${s.name}</div>
+                            <div class="text-[11px] font-mono text-slate-400">${s.code}</div>
+                        </td>
+                        <td class="py-3 px-3 text-right font-semibold ${priceColor}">${s.price.toFixed(1)}</td>
+                        <td class="py-3 px-3 text-right">
+                            <span class="px-1.5 py-0.5 rounded text-xs font-medium ${isUp ? 'bg-twRedBg text-twRed' : 'bg-twGreenBg text-twGreen'}">
+                                ${isUp ? '+' : ''}${s.changePct.toFixed(2)}%
+                            </span>
+                        </td>
+                        <td class="py-3 px-3 text-right font-bold text-twRed">+${s.foreignToday.toLocaleString()}</td>
+                        <td class="py-3 px-3.5 text-right">
+                            <span class="px-2 py-0.5 rounded-full text-xs bg-blue-500/15 text-blue-300 font-medium">連 ${s.foreignStreak} 買</span>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+
+            document.getElementById("trustTopTable").innerHTML = trustTop5.map(s => {
+                const isUp = s.change >= 0;
+                const priceColor = isUp ? "text-twRed" : "text-twGreen";
+                return `
+                    <tr onclick="selectStock('${s.code}', true)" class="hover:bg-cardHover cursor-pointer transition">
+                        <td class="py-3 px-3.5">
+                            <div class="font-bold text-white">${s.name}</div>
+                            <div class="text-[11px] font-mono text-slate-400">${s.code}</div>
+                        </td>
+                        <td class="py-3 px-3 text-right font-semibold ${priceColor}">${s.price.toFixed(1)}</td>
+                        <td class="py-3 px-3 text-right">
+                            <span class="px-1.5 py-0.5 rounded text-xs font-medium ${isUp ? 'bg-twRedBg text-twRed' : 'bg-twGreenBg text-twGreen'}">
+                                ${isUp ? '+' : ''}${s.changePct.toFixed(2)}%
+                            </span>
+                        </td>
+                        <td class="py-3 px-3 text-right font-bold text-twRed">+${s.trustToday.toLocaleString()}</td>
+                        <td class="py-3 px-3.5 text-right">
+                            <span class="px-2 py-0.5 rounded-full text-xs bg-amber-500/15 text-amber-300 font-medium">連 ${s.trustStreak} 買</span>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        // 9. 渲染個股分析頁面頂部快速膠囊
+        function renderQuickStockPills() {
+            const container = document.getElementById("quickStockPills");
+            container.innerHTML = STOCK_DATABASE.slice(0, 7).map(s => `
+                <button onclick="selectStock('${s.code}', false)" id="pill-${s.code}" class="quick-pill px-3 py-1.5 rounded-xl text-xs font-medium border border-borderDark bg-cardDark text-slate-300 hover:text-white hover:border-blue-500/50 whitespace-nowrap transition">
+                    <span class="font-mono text-blue-400 mr-1">${s.code}</span>${s.name}
+                </button>
+            `).join("");
+        }
+
+        // 10. 切換並更新個股籌碼深度分析頁
+        function selectStock(code, shouldSwitchTab = true) {
+            const stock = STOCK_DATABASE.find(s => s.code === code);
+            if (!stock) return;
+
+            currentStockCode = code;
+            document.getElementById("navCurrentStockBadge").textContent = `${stock.code} ${stock.name}`;
+
+            // 更新快速膠囊高亮
+            document.querySelectorAll(".quick-pill").forEach(btn => {
+                btn.classList.remove("bg-blue-600/20", "border-blue-500", "text-white");
+                btn.classList.add("bg-cardDark", "border-borderDark", "text-slate-300");
+            });
+            const activePill = document.getElementById(`pill-${code}`);
+            if (activePill) {
+                activePill.classList.add("bg-blue-600/20", "border-blue-500", "text-white");
+                activePill.classList.remove("bg-cardDark", "border-borderDark", "text-slate-300");
+            }
+
+            // 更新標題區基本資訊
+            document.getElementById("detailStockName").textContent = stock.name;
+            document.getElementById("detailStockCode").textContent = stock.code;
+            document.getElementById("detailStockSector").textContent = stock.sector;
+            document.getElementById("detailVolume").textContent = stock.volume.toLocaleString();
+
+            const isUp = stock.change >= 0;
+            const priceEl = document.getElementById("detailPrice");
+            const changeGroupEl = document.getElementById("detailChangeGroup");
+            priceEl.textContent = stock.price.toFixed(1);
+            priceEl.className = `text-3xl sm:text-4xl font-bold ${isUp ? 'text-twRed' : 'text-twGreen'}`;
+
+            const arrow = isUp ? "▲" : "▼";
+            const sign = isUp ? "+" : "";
+            changeGroupEl.innerHTML = `<span>${arrow} ${Math.abs(stock.change).toFixed(2)}</span><span>(${sign}${stock.changePct.toFixed(2)}%)</span>`;
+            changeGroupEl.className = `flex items-center gap-2 text-base font-semibold ${isUp ? 'text-twRed' : 'text-twGreen'}`;
+
+            // 標籤列
+            document.getElementById("detailTags").innerHTML = stock.tags.map(tag => {
+                const isBear = tag.includes("賣") || tag.includes("減持");
+                const tagCls = isBear 
+                    ? "bg-twGreenBg text-twGreen border-twGreen/30" 
+                    : "bg-twRedBg text-twRed border-twRed/30";
+                return `<span class="px-2.5 py-1 rounded-lg text-xs font-medium border ${tagCls}">#${tag}</span>`;
+            }).join("");
+
+            // 更新自選按鈕狀態
+            updateDetailWatchlistBtn();
+
+            // 評分與描述
+            const scoreEl = document.getElementById("detailScore");
+            const verdictEl = document.getElementById("detailScoreVerdict");
+            scoreEl.textContent = stock.score;
+            verdictEl.textContent = stock.verdict;
+            if (stock.score >= 75) {
+                scoreEl.className = "text-3xl font-extrabold text-twRed tabular-nums";
+                verdictEl.className = "px-2 py-0.5 rounded text-xs font-bold bg-twRedBg text-twRed";
+            } else if (stock.score >= 55) {
+                scoreEl.className = "text-3xl font-extrabold text-amber-400 tabular-nums";
+                verdictEl.className = "px-2 py-0.5 rounded text-xs font-bold bg-amber-500/20 text-amber-300";
+            } else {
+                scoreEl.className = "text-3xl font-extrabold text-twGreen tabular-nums";
+                verdictEl.className = "px-2 py-0.5 rounded text-xs font-bold bg-twGreenBg text-twGreen";
+            }
+            document.getElementById("detailScoreDesc").textContent = stock.desc;
+
+            // 4項關鍵數據摘要條
+            const instTotal = stock.foreignToday + stock.trustToday + stock.dealerToday;
+            const instEl = document.getElementById("statInstTotal");
+            instEl.textContent = `${instTotal >= 0 ? '+' : ''}${instTotal.toLocaleString()} 張`;
+            instEl.className = `text-base sm:text-lg font-bold ${instTotal >= 0 ? 'text-twRed' : 'text-twGreen'}`;
+
+            const concEl = document.getElementById("statConc5d");
+            concEl.textContent = `${stock.conc5d >= 0 ? '+' : ''}${stock.conc5d.toFixed(1)}%`;
+            concEl.className = `text-base sm:text-lg font-bold ${stock.conc5d >= 0 ? 'text-twRed' : 'text-twGreen'}`;
+
+            const diffSign = stock.bigHolderDiff >= 0 ? "+" : "";
+            const diffColor = stock.bigHolderDiff >= 0 ? "text-twRed" : "text-twGreen";
+            document.getElementById("statBigHolder").innerHTML = `${stock.bigHolderPct.toFixed(1)}% <span class="text-xs ${diffColor}">(${diffSign}${stock.bigHolderDiff.toFixed(2)}%)</span>`;
+
+            document.getElementById("statShortRatio").textContent = `${stock.shortRatio.toFixed(1)}%`;
+            document.getElementById("conc20dBadge").textContent = `20日集中度 ${stock.conc20d >= 0 ? '+' : ''}${stock.conc20d.toFixed(1)}%`;
+            document.getElementById("conc20dBadge").className = `px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap ${stock.conc20d >= 0 ? 'bg-twRedBg text-twRed' : 'bg-twGreenBg text-twGreen'}`;
+
+            // 更新圖表
+            renderRadarScoreChart(stock);
+            renderPriceInstChart(stock);
+            renderHolderTrendChart(stock);
+
+            // 更新分點進出明細表
+            renderBrokerTables(stock);
+
+            if (shouldSwitchTab) {
+                switchTab("analysis");
+            }
+        }
+
+        // 11. 繪製五維雷達評分圖
+        function renderRadarScoreChart(stock) {
+            const ctx = document.getElementById("radarScoreChart").getContext("2d");
+            if (radarScoreChartInstance) radarScoreChartInstance.destroy();
+
+            const isBull = stock.score >= 60;
+            const mainColor = isBull ? "rgba(239, 68, 68, 0.85)" : "rgba(16, 185, 129, 0.85)";
+            const fillColor = isBull ? "rgba(239, 68, 68, 0.22)" : "rgba(16, 185, 129, 0.22)";
+
+            radarScoreChartInstance = new Chart(ctx, {
+                type: "radar",
+                data: {
+                    labels: ["外資", "投信", "集中度", "大戶", "量價"],
+                    datasets: [{
+                        data: stock.radarMetrics,
+                        backgroundColor: fillColor,
+                        borderColor: mainColor,
+                        borderWidth: 2,
+                        pointRadius: 2,
+                        pointBackgroundColor: mainColor
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        r: {
+                            min: 0,
+                            max: 100,
+                            ticks: { display: false },
+                            grid: { color: "rgba(148, 163, 184, 0.15)" },
+                            angleLines: { color: "rgba(148, 163, 184, 0.15)" },
+                            pointLabels: {
+                                color: "#94a3b8",
+                                font: { size: 10, family: "Noto Sans TC" }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 12. 繪製圖表 1：近 20 日收盤價與三大法人買賣超混合圖
+        function renderPriceInstChart(stock) {
+            const ctx = document.getElementById("priceInstChart").getContext("2d");
+            if (priceInstChartInstance) priceInstChartInstance.destroy();
+
+            priceInstChartInstance = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: stock.dates20d,
+                    datasets: [
+                        {
+                            type: "line",
+                            label: "收盤價 (元)",
+                            data: stock.prices20d,
+                            borderColor: "#f8fafc",
+                            backgroundColor: "#f8fafc",
+                            borderWidth: 2.2,
+                            pointRadius: 2.5,
+                            pointHoverRadius: 5,
+                            tension: 0.25,
+                            yAxisID: "yPrice",
+                            order: 1
+                        },
+                        {
+                            type: "bar",
+                            label: "外資買賣超 (張)",
+                            data: stock.foreign20d,
+                            backgroundColor: "rgba(59, 130, 246, 0.78)",
+                            borderRadius: 3,
+                            hidden: !datasetVisibility.foreign,
+                            yAxisID: "yVol",
+                            order: 2
+                        },
+                        {
+                            type: "bar",
+                            label: "投信買賣超 (張)",
+                            data: stock.trust20d,
+                            backgroundColor: "rgba(245, 158, 11, 0.85)",
+                            borderRadius: 3,
+                            hidden: !datasetVisibility.trust,
+                            yAxisID: "yVol",
+                            order: 3
+                        },
+                        {
+                            type: "bar",
+                            label: "自營商買賣超 (張)",
+                            data: stock.dealer20d,
+                            backgroundColor: "rgba(168, 85, 247, 0.75)",
+                            borderRadius: 3,
+                            hidden: !datasetVisibility.dealer,
+                            yAxisID: "yVol",
+                            order: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: "index",
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: "rgba(15, 23, 42, 0.95)",
+                            titleColor: "#f8fafc",
+                            bodyColor: "#cbd5e1",
+                            borderColor: "#334155",
+                            borderWidth: 1,
+                            padding: 10
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: "#64748b", font: { size: 11 } }
+                        },
+                        yVol: {
+                            type: "linear",
+                            position: "left",
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: {
+                                color: "#94a3b8",
+                                font: { size: 11 },
+                                callback: v => v >= 1000 || v <= -1000 ? `${(v/1000).toFixed(0)}k` : v
+                            }
+                        },
+                        yPrice: {
+                            type: "linear",
+                            position: "right",
+                            grid: { drawOnChartArea: false },
+                            ticks: {
+                                color: "#e2e8f0",
+                                font: { size: 11 }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function toggleInstDataset(key) {
+            datasetVisibility[key] = !datasetVisibility[key];
+            const btn = document.getElementById(`btn-ds-${key}`);
+            if (datasetVisibility[key]) {
+                btn.classList.remove("opacity-40");
+            } else {
+                btn.classList.add("opacity-40");
+            }
+            const stock = STOCK_DATABASE.find(s => s.code === currentStockCode);
+            if (stock) renderPriceInstChart(stock);
+        }
+
+        // 13. 繪製圖表 2：近 8 週大戶 vs 散戶持股比例折線圖
+        function renderHolderTrendChart(stock) {
+            const ctx = document.getElementById("holderTrendChart").getContext("2d");
+            if (holderTrendChartInstance) holderTrendChartInstance.destroy();
+
+            holderTrendChartInstance = new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels: stock.weeks8,
+                    datasets: [
+                        {
+                            label: "400張以上大戶持股 (%)",
+                            data: stock.bigHolder8w,
+                            borderColor: "#ef4444",
+                            backgroundColor: "rgba(239, 68, 68, 0.12)",
+                            borderWidth: 2.5,
+                            fill: true,
+                            tension: 0.3,
+                            pointRadius: 3.5,
+                            yAxisID: "yBig"
+                        },
+                        {
+                            label: "50張以下散戶持股 (%)",
+                            data: stock.retailHolder8w,
+                            borderColor: "#10b981",
+                            backgroundColor: "transparent",
+                            borderWidth: 2,
+                            borderDash: [5, 4],
+                            tension: 0.3,
+                            pointRadius: 3,
+                            yAxisID: "yRetail"
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: "index",
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: {
+                            position: "top",
+                            labels: {
+                                color: "#cbd5e1",
+                                boxWidth: 12,
+                                font: { size: 11, family: "Noto Sans TC" }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: "rgba(15, 23, 42, 0.95)",
+                            borderColor: "#334155",
+                            borderWidth: 1,
+                            callbacks: {
+                                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}%`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: "#64748b", font: { size: 11 } }
+                        },
+                        yBig: {
+                            type: "linear",
+                            position: "left",
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: {
+                                color: "#ef4444",
+                                font: { size: 11 },
+                                callback: v => `${v.toFixed(1)}%`
+                            }
+                        },
+                        yRetail: {
+                            type: "linear",
+                            position: "right",
+                            grid: { drawOnChartArea: false },
+                            ticks: {
+                                color: "#10b981",
+                                font: { size: 11 },
+                                callback: v => `${v.toFixed(1)}%`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 14. 渲染關鍵券商分點買超/賣超明細表
+        function renderBrokerTables(stock) {
+            const buySum = stock.brokersBuy.reduce((acc, b) => acc + b.net, 0);
+            const sellSum = stock.brokersSell.reduce((acc, b) => acc + b.net, 0);
+
+            document.getElementById("brokerNetBuySum").textContent = `+${buySum.toLocaleString()}`;
+            document.getElementById("brokerNetSellSum").textContent = `${sellSum.toLocaleString()}`;
+
+            document.getElementById("brokerBuyTable").innerHTML = stock.brokersBuy.map(b => `
+                <tr class="hover:bg-cardHover transition">
+                    <td class="py-2.5 px-3 font-medium text-slate-200">${b.name}</td>
+                    <td class="py-2.5 px-2.5 text-right text-slate-300">${b.buy.toLocaleString()}</td>
+                    <td class="py-2.5 px-2.5 text-right text-slate-400">${b.sell.toLocaleString()}</td>
+                    <td class="py-2.5 px-2.5 text-right font-bold text-twRed">+${b.net.toLocaleString()}</td>
+                    <td class="py-2.5 px-3 text-right text-slate-300">${b.avg.toFixed(1)}</td>
+                </tr>
+            `).join("");
+
+            document.getElementById("brokerSellTable").innerHTML = stock.brokersSell.map(b => `
+                <tr class="hover:bg-cardHover transition">
+                    <td class="py-2.5 px-3 font-medium text-slate-200">${b.name}</td>
+                    <td class="py-2.5 px-2.5 text-right text-slate-400">${b.buy.toLocaleString()}</td>
+                    <td class="py-2.5 px-2.5 text-right text-slate-300">${b.sell.toLocaleString()}</td>
+                    <td class="py-2.5 px-2.5 text-right font-bold text-twGreen">${b.net.toLocaleString()}</td>
+                    <td class="py-2.5 px-3 text-right text-slate-300">${b.avg.toFixed(1)}</td>
+                </tr>
+            `).join("");
+        }
+
+        // 15. 多維度條件選股器邏輯
+        function runScreener() {
+            const cForeign3d = document.getElementById("cond-foreign3d").checked;
+            const cTrust3d = document.getElementById("cond-trust3d").checked;
+            const cConc10 = document.getElementById("cond-conc10").checked;
+            const cBigHolderUp = document.getElementById("cond-bigHolderUp").checked;
+            const cVol5k = document.getElementById("cond-vol5k").checked;
+            const cScore80 = document.getElementById("cond-score80").checked;
+
+            let filtered = STOCK_DATABASE.filter(s => {
+                if (cForeign3d && s.foreignStreak < 3) return false;
+                if (cTrust3d && s.trustStreak < 3) return false;
+                if (cConc10 && s.conc5d <= 10) return false;
+                if (cBigHolderUp && s.bigHolderDiff <= 0) return false;
+                if (cVol5k && s.volume <= 5000) return false;
+                if (cScore80 && s.score < 80) return false;
+                return true;
+            });
+
+            // 排序
+            const { key, asc } = screenerSortState;
+            filtered.sort((a, b) => asc ? a[key] - b[key] : b[key] - a[key]);
+
+            document.getElementById("screenerResultCount").textContent = `${filtered.length} 檔`;
+
+            const tbody = document.getElementById("screenerTableBody");
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="9" class="py-10 text-center text-slate-400 text-sm">
+                            <i class="fa-regular fa-folder-open text-2xl mb-2 block text-slate-500"></i>
+                            目前無同時符合所有勾選條件的標的，請嘗試放寬部分篩選條件。
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(s => {
+                const isUp = s.change >= 0;
+                const inWatch = watchlist.includes(s.code);
+                return `
+                    <tr onclick="selectStock('${s.code}', true)" class="hover:bg-cardHover cursor-pointer transition">
+                        <td class="py-3 px-4">
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-bold text-blue-400 text-xs">${s.code}</span>
+                                <span class="font-bold text-white">${s.name}</span>
+                            </div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">${s.sector}</div>
+                        </td>
+                        <td class="py-3 px-3 text-right font-semibold ${isUp ? 'text-twRed' : 'text-twGreen'}">${s.price.toFixed(1)}</td>
+                        <td class="py-3 px-3 text-right">
+                            <span class="px-1.5 py-0.5 rounded text-xs font-medium ${isUp ? 'bg-twRedBg text-twRed' : 'bg-twGreenBg text-twGreen'}">
+                                ${isUp ? '+' : ''}${s.changePct.toFixed(2)}%
+                            </span>
+                        </td>
+                        <td class="py-3 px-3 text-right ${s.foreignStreak > 0 ? 'text-twRed font-semibold' : 'text-twGreen'}">
+                            ${s.foreignStreak > 0 ? `連 ${s.foreignStreak} 買` : `連 ${Math.abs(s.foreignStreak)} 賣`}
+                        </td>
+                        <td class="py-3 px-3 text-right ${s.trustStreak > 0 ? 'text-twRed font-semibold' : 'text-twGreen'}">
+                            ${s.trustStreak > 0 ? `連 ${s.trustStreak} 買` : `連 ${Math.abs(s.trustStreak)} 賣`}
+                        </td>
+                        <td class="py-3 px-3 text-right font-semibold ${s.conc5d >= 0 ? 'text-twRed' : 'text-twGreen'}">
+                            ${s.conc5d >= 0 ? '+' : ''}${s.conc5d.toFixed(1)}%
+                        </td>
+                        <td class="py-3 px-3 text-right ${s.bigHolderDiff >= 0 ? 'text-twRed' : 'text-twGreen'}">
+                            ${s.bigHolderDiff >= 0 ? '+' : ''}${s.bigHolderDiff.toFixed(2)}%
+                        </td>
+                        <td class="py-3 px-3 text-right">
+                            <span class="px-2 py-0.5 rounded-md font-bold text-xs ${s.score >= 80 ? 'bg-twRedBg text-twRed' : 'bg-slate-800 text-slate-300'}">${s.score}</span>
+                        </td>
+                        <td class="py-3 px-4 text-center" onclick="event.stopPropagation(); toggleWatchlist('${s.code}')">
+                            <button class="p-1.5 rounded-lg hover:bg-slate-700/70 transition ${inWatch ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'}" title="加入/移除自選">
+                                <i class="${inWatch ? 'fa-solid' : 'fa-regular'} fa-star"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function sortScreener(key) {
+            if (screenerSortState.key === key) {
+                screenerSortState.asc = !screenerSortState.asc;
+            } else {
+                screenerSortState.key = key;
+                screenerSortState.asc = false;
+            }
+            runScreener();
+        }
+
+        function resetScreenerFilters() {
+            document.querySelectorAll(".screener-cond").forEach(cb => cb.checked = false);
+            runScreener();
+            showToast("已清除所有選股條件，顯示全部資料庫標的");
+        }
+
+        function applyPresetStrong() {
+            document.getElementById("cond-foreign3d").checked = true;
+            document.getElementById("cond-trust3d").checked = true;
+            document.getElementById("cond-conc10").checked = true;
+            document.getElementById("cond-bigHolderUp").checked = true;
+            document.getElementById("cond-vol5k").checked = true;
+            document.getElementById("cond-score80").checked = true;
+            runScreener();
+            showToast("已套用「土洋合作飆股」高標準篩選條件");
+        }
+
+        // 16. 自選追蹤清單 (Watchlist) 管理
+        function renderWatchlist() {
+            const container = document.getElementById("watchlistContainer");
+            document.getElementById("watchlistCountBadge").textContent = watchlist.length;
+
+            if (watchlist.length === 0) {
+                container.innerHTML = `<div class="py-6 text-center text-xs text-slate-500">尚未加入任何自選股票<br>可於個股分析或選股器點擊星號收藏</div>`;
+                return;
+            }
+
+            container.innerHTML = watchlist.map(code => {
+                const s = STOCK_DATABASE.find(item => item.code === code);
+                if (!s) return "";
+                const isUp = s.change >= 0;
+                const isSelected = s.code === currentStockCode;
+                return `
+                    <div onclick="selectStock('${s.code}', true)" class="group flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${isSelected ? 'bg-[#172033] border-blue-500/60' : 'bg-[#0e121b] border-borderDark/80 hover:border-slate-600'}">
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-mono text-xs font-bold text-blue-400">${s.code}</span>
+                                <span class="text-sm font-bold text-white">${s.name}</span>
+                            </div>
+                            <div class="text-[11px] text-slate-400 mt-0.5">評分 <span class="text-slate-200 font-semibold">${s.score}</span> ｜ 5日集中 <span class="${s.conc5d >= 0 ? 'text-twRed' : 'text-twGreen'}">${s.conc5d >= 0 ? '+' : ''}${s.conc5d}%</span></div>
+                        </div>
+                        <div class="flex items-center gap-2.5 tabular-nums">
+                            <div class="text-right">
+                                <div class="text-sm font-bold ${isUp ? 'text-twRed' : 'text-twGreen'}">${s.price.toFixed(1)}</div>
+                                <div class="text-[11px] ${isUp ? 'text-twRed' : 'text-twGreen'}">${isUp ? '+' : ''}${s.changePct.toFixed(2)}%</div>
+                            </div>
+                            <button onclick="event.stopPropagation(); toggleWatchlist('${s.code}')" class="text-slate-500 hover:text-rose-400 p-1 opacity-70 group-hover:opacity-100 transition" title="移除自選">
+                                <i class="fa-solid fa-xmark text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function toggleWatchlist(code) {
+            const stock = STOCK_DATABASE.find(s => s.code === code);
+            if (!stock) return;
+
+            const idx = watchlist.indexOf(code);
+            if (idx === -1) {
+                watchlist.push(code);
+                showToast(`已將 ${stock.code} ${stock.name} 加入自選追蹤`);
+            } else {
+                watchlist.splice(idx, 1);
+                showToast(`已將 ${stock.code} ${stock.name} 從自選移除`);
+            }
+            renderWatchlist();
+            updateDetailWatchlistBtn();
+            runScreener();
+        }
+
+        function toggleCurrentStockWatchlist() {
+            toggleWatchlist(currentStockCode);
+        }
+
+        function updateDetailWatchlistBtn() {
+            const btn = document.getElementById("detailWatchlistBtn");
+            const inWatch = watchlist.includes(currentStockCode);
+            if (inWatch) {
+                btn.className = "ml-auto sm:ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border bg-amber-500/15 text-amber-300 border-amber-500/40 transition-all";
+                btn.innerHTML = `<i class="fa-solid fa-star"></i><span>已追蹤</span>`;
+            } else {
+                btn.className = "ml-auto sm:ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border bg-slate-800/80 text-slate-300 border-slate-700 hover:border-amber-400/50 hover:text-amber-300 transition-all";
+                btn.innerHTML = `<i class="fa-regular fa-star"></i><span>加入自選</span>`;
+            }
+        }
+
+        // 17. 輕量級 Toast 提示元件
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById("toastNotification");
+            document.getElementById("toastMessage").textContent = msg;
+            toast.classList.remove("translate-y-20", "opacity-0");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add("translate-y-20", "opacity-0");
+            }, 2600);
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+    </script>
+</body>
+</html>
