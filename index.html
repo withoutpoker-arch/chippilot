@@ -2022,84 +2022,126 @@
     window.LIVE_MARKET_DATA = live;
 
     if (typeof STOCK_DATABASE !== 'undefined' && Array.isArray(STOCK_DATABASE)) {
-      const liveMap = new Map(live.stocks.map(item => [String(item.code), item]));
+      const existingMap = new Map(STOCK_DATABASE.map(s => [String(s.code), s]));
 
-      STOCK_DATABASE.forEach(stock => {
-        const hit = liveMap.get(String(stock.code));
-        if (!hit) return;
+      live.stocks.forEach(item => {
+        const code = String(item.code || '');
+        if (!code) return;
 
-        // 支援常見欄位命名（若您的 JSON 欄位名稱不同，可在這裡多加一組別名）
-        const nextPrice = hit.price ?? hit.close ?? hit.closingPrice;
-        const nextChange = hit.change ?? hit.priceChange;
-        const nextChangePct = hit.changePct ?? hit.changePercent;
-        const nextVolume = hit.volume ?? hit.tradeVolumeLots ?? hit.lots;
-        const nextForeign = hit.foreignToday ?? hit.foreignNet ?? hit.foreign ?? hit.foreignLots;
-        const nextTrust = hit.trustToday ?? hit.trustNet ?? hit.trust ?? hit.trustLots;
-        const nextDealer = hit.dealerToday ?? hit.dealerNet ?? hit.dealer ?? hit.dealerLots;
+        let stock = existingMap.get(code);
+        if (!stock) {
+          stock = {
+            code,
+            name: item.name || code,
+            sector: item.sector || "台股現貨",
+            price: 0,
+            change: 0,
+            changePct: 0,
+            volume: 0,
+            foreignToday: 0,
+            foreignStreak: 0,
+            trustToday: 0,
+            trustStreak: 0,
+            dealerToday: 0,
+            conc5d: 0,
+            conc20d: 0,
+            bigHolderPct: 70.0,
+            bigHolderDiff: 0,
+            shortRatio: 5.0,
+            score: 75,
+            verdict: "盤後觀望",
+            desc: `${item.name || code} 最新盤後籌碼與法人進出數據。`,
+            tags: ["證交所盤後"],
+            radarMetrics: [75, 75, 75, 75, 75],
+            dates20d: [],
+            prices20d: [],
+            foreign20d: [],
+            trust20d: [],
+            dealer20d: [],
+            weeks8: ["W1","W2","W3","W4","W5","W6","W7","W8"],
+            bigHolder8w: [70,70,70,70,70,70,70,70],
+            retailHolder8w: [20,20,20,20,20,20,20,20],
+            brokersBuy: [],
+            brokersSell: []
+          };
+          STOCK_DATABASE.push(stock);
+          existingMap.set(code, stock);
+        }
 
-        if (typeof nextPrice === 'number' && !Number.isNaN(nextPrice)) stock.price = nextPrice;
-        if (typeof nextChange === 'number' && !Number.isNaN(nextChange)) stock.change = nextChange;
-        if (typeof nextChangePct === 'number' && !Number.isNaN(nextChangePct)) stock.changePct = nextChangePct;
-        if (typeof nextVolume === 'number' && !Number.isNaN(nextVolume)) stock.volume = nextVolume;
-        if (typeof nextForeign === 'number' && !Number.isNaN(nextForeign)) stock.foreignToday = nextForeign;
-        if (typeof nextTrust === 'number' && !Number.isNaN(nextTrust)) stock.trustToday = nextTrust;
-        if (typeof nextDealer === 'number' && !Number.isNaN(nextDealer)) stock.dealerToday = nextDealer;
+        if (item.name) stock.name = item.name;
+        if (typeof item.price === 'number') stock.price = item.price;
+        if (typeof item.change === 'number') stock.change = item.change;
+        if (typeof item.changePct === 'number') stock.changePct = item.changePct;
+        if (typeof item.volumeLots === 'number') stock.volume = item.volumeLots;
+        if (typeof item.foreignLots === 'number') stock.foreignToday = item.foreignLots;
+        if (typeof item.trustLots === 'number') stock.trustToday = item.trustLots;
+        if (typeof item.dealerLots === 'number') stock.dealerToday = item.dealerLots;
+        if (typeof item.foreignStreak === 'number') stock.foreignStreak = item.foreignStreak;
+        if (typeof item.trustStreak === 'number') stock.trustStreak = item.trustStreak;
+        if (typeof item.concentration5d === 'number') stock.conc5d = item.concentration5d;
 
-        // 同步更新 20 日序列最後一筆資料與交易日期
-        if (Array.isArray(stock.prices20d) && stock.prices20d.length > 0 && typeof stock.price === 'number') {
-          stock.prices20d[stock.prices20d.length - 1] = stock.price;
-        }
-        if (Array.isArray(stock.foreign20d) && stock.foreign20d.length > 0 && typeof stock.foreignToday === 'number') {
-          stock.foreign20d[stock.foreign20d.length - 1] = stock.foreignToday;
-        }
-        if (Array.isArray(stock.trust20d) && stock.trust20d.length > 0 && typeof stock.trustToday === 'number') {
-          stock.trust20d[stock.trust20d.length - 1] = stock.trustToday;
-        }
-        if (Array.isArray(stock.dealer20d) && stock.dealer20d.length > 0 && typeof stock.dealerToday === 'number') {
-          stock.dealer20d[stock.dealer20d.length - 1] = stock.dealerToday;
-        }
-        if (Array.isArray(stock.dates20d) && stock.dates20d.length > 0 && live.tradeDate) {
-          stock.dates20d[stock.dates20d.length - 1] = String(live.tradeDate);
+        // 依 history20d 完整更新 20 日價量與三大法人序列
+        if (Array.isArray(item.history20d) && item.history20d.length > 0) {
+          stock.dates20d = item.history20d.map(h => String(h.date || '').slice(5));
+          stock.prices20d = item.history20d.map(h => Number(h.close ?? stock.price));
+          stock.foreign20d = item.history20d.map(h => Number(h.foreign ?? 0));
+          stock.trust20d = item.history20d.map(h => Number(h.trust ?? 0));
+          stock.dealer20d = item.history20d.map(h => Number(h.dealer ?? 0));
+        } else {
+          if (Array.isArray(stock.prices20d) && stock.prices20d.length > 0 && typeof item.price === 'number') {
+            stock.prices20d[stock.prices20d.length - 1] = item.price;
+          }
+          if (Array.isArray(stock.foreign20d) && stock.foreign20d.length > 0 && typeof item.foreignLots === 'number') {
+            stock.foreign20d[stock.foreign20d.length - 1] = item.foreignLots;
+          }
+          if (Array.isArray(stock.trust20d) && stock.trust20d.length > 0 && typeof item.trustLots === 'number') {
+            stock.trust20d[stock.trust20d.length - 1] = item.trustLots;
+          }
+          if (Array.isArray(stock.dealer20d) && stock.dealer20d.length > 0 && typeof item.dealerLots === 'number') {
+            stock.dealer20d[stock.dealer20d.length - 1] = item.dealerLots;
+          }
+          if (Array.isArray(stock.dates20d) && stock.dates20d.length > 0 && live.tradeDate) {
+            stock.dates20d[stock.dates20d.length - 1] = String(live.tradeDate).slice(5);
+          }
         }
       });
     }
 
-    // 若 JSON 有提供三大法人合計張數，順便更新頂部摘要條最後一個數值
-    const summary = live.institutionalSummaryLots || live.summary;
-    if (summary) {
-      const totalLots =
-        Number(summary.foreign ?? summary.foreignLots ?? 0) +
-        Number(summary.trust ?? summary.trustLots ?? 0) +
-        Number(summary.dealer ?? summary.dealerLots ?? 0);
+    // 更新頂部三大法人合計顯示
+    if (live.institutionalSummaryLots) {
+      const f = Number(live.institutionalSummaryLots.foreign || 0);
+      const t = Number(live.institutionalSummaryLots.trust || 0);
+      const d = Number(live.institutionalSummaryLots.dealer || 0);
+      const sumLots = f + t + d;
 
       document.querySelectorAll('.xl\\:flex .tabular-nums').forEach(bar => {
         const spans = bar.querySelectorAll('span');
         if (spans.length > 0) {
           const lastSpan = spans[spans.length - 1];
           if (lastSpan && lastSpan.textContent.includes('億')) {
-            lastSpan.textContent = `${totalLots >= 0 ? '+' : ''}${totalLots.toLocaleString()} 張 (${live.tradeDate || '最新'})`;
+            lastSpan.textContent = `${sumLots >= 0 ? '+' : ''}${sumLots.toLocaleString()} 張 (${live.tradeDate || ''})`;
           }
         }
       });
     }
 
-    // 刷新各個畫面區塊
+    // 刷新所有畫面元件
     if (typeof renderRadarSignals === 'function') renderRadarSignals();
     if (typeof renderTopTables === 'function') renderTopTables();
     if (typeof runScreener === 'function') runScreener();
     if (typeof renderWatchlist === 'function') renderWatchlist();
     if (typeof renderStockDetail === 'function') {
       const targetCode = (typeof currentStockCode !== 'undefined' && currentStockCode) ? currentStockCode : '2330';
-      renderStockDetail(targetCode, false);
+      const exists = STOCK_DATABASE.some(s => s.code === targetCode);
+      renderStockDetail(exists ? targetCode : STOCK_DATABASE[0].code, false);
     }
 
     if (typeof showToast === 'function' && live.tradeDate) {
-      showToast(`已載入 ${live.tradeDate} 盤後籌碼資料`);
+      showToast(`已載入 ${live.tradeDate} 盤後資料`);
     }
   } catch (err) {
     console.warn('載入 data/market_data.json 失敗，沿用內建資料:', err);
   }
-})(); 
-})(); </script>
+})();</script>
 </body>
 </html>
