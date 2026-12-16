@@ -2015,12 +2015,20 @@
 (async function syncLiveMarketData() {
   try {
     const res = await fetch('./data/market_data.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.error('[ChipPilot] 讀取 market_data.json 失敗，HTTP 狀態:', res.status);
+      return;
+    }
     const live = await res.json();
-    if (!live || !Array.isArray(live.stocks) || live.stocks.length === 0) return;
+    if (!live || !Array.isArray(live.stocks) || live.stocks.length === 0) {
+      console.warn('[ChipPilot] market_data.json 無有效 stocks 資料');
+      return;
+    }
 
     window.LIVE_MARKET_DATA = live;
+    console.log('[ChipPilot] 成功載入真實資料:', live.tradeDate, '共', live.stocks.length, '檔');
 
+    // 1. 更新與擴充 STOCK_DATABASE
     if (typeof STOCK_DATABASE !== 'undefined' && Array.isArray(STOCK_DATABASE)) {
       const existingMap = new Map(STOCK_DATABASE.map(s => [String(s.code), s]));
 
@@ -2080,52 +2088,45 @@
         if (typeof item.trustStreak === 'number') stock.trustStreak = item.trustStreak;
         if (typeof item.concentration5d === 'number') stock.conc5d = item.concentration5d;
 
-        // 依 history20d 完整更新 20 日價量與三大法人序列
         if (Array.isArray(item.history20d) && item.history20d.length > 0) {
           stock.dates20d = item.history20d.map(h => String(h.date || '').slice(5));
           stock.prices20d = item.history20d.map(h => Number(h.close ?? stock.price));
           stock.foreign20d = item.history20d.map(h => Number(h.foreign ?? 0));
           stock.trust20d = item.history20d.map(h => Number(h.trust ?? 0));
           stock.dealer20d = item.history20d.map(h => Number(h.dealer ?? 0));
-        } else {
-          if (Array.isArray(stock.prices20d) && stock.prices20d.length > 0 && typeof item.price === 'number') {
-            stock.prices20d[stock.prices20d.length - 1] = item.price;
-          }
-          if (Array.isArray(stock.foreign20d) && stock.foreign20d.length > 0 && typeof item.foreignLots === 'number') {
-            stock.foreign20d[stock.foreign20d.length - 1] = item.foreignLots;
-          }
-          if (Array.isArray(stock.trust20d) && stock.trust20d.length > 0 && typeof item.trustLots === 'number') {
-            stock.trust20d[stock.trust20d.length - 1] = item.trustLots;
-          }
-          if (Array.isArray(stock.dealer20d) && stock.dealer20d.length > 0 && typeof item.dealerLots === 'number') {
-            stock.dealer20d[stock.dealer20d.length - 1] = item.dealerLots;
-          }
-          if (Array.isArray(stock.dates20d) && stock.dates20d.length > 0 && live.tradeDate) {
-            stock.dates20d[stock.dates20d.length - 1] = String(live.tradeDate).slice(5);
-          }
         }
       });
     }
 
-    // 更新頂部三大法人合計顯示
+    // 2. 更新總覽頁上方前三張三大法人卡片（外資、投信、自營商張數）
     if (live.institutionalSummaryLots) {
       const f = Number(live.institutionalSummaryLots.foreign || 0);
       const t = Number(live.institutionalSummaryLots.trust || 0);
       const d = Number(live.institutionalSummaryLots.dealer || 0);
-      const sumLots = f + t + d;
+      const cards = document.querySelectorAll('#view-radar > .grid:first-child > div');
 
-      document.querySelectorAll('.xl\\:flex .tabular-nums').forEach(bar => {
-        const spans = bar.querySelectorAll('span');
-        if (spans.length > 0) {
-          const lastSpan = spans[spans.length - 1];
-          if (lastSpan && lastSpan.textContent.includes('億')) {
-            lastSpan.textContent = `${sumLots >= 0 ? '+' : ''}${sumLots.toLocaleString()} 張 (${live.tradeDate || ''})`;
-          }
+      const updateCardLots = (cardEl, lotsValue) => {
+        if (!cardEl) return;
+        const mainValEl = cardEl.querySelector('.text-2xl');
+        if (mainValEl) {
+          const isPos = lotsValue >= 0;
+          mainValEl.className = `text-2xl font-bold ${isPos ? 'text-twRed' : 'text-twGreen'} tabular-nums tracking-tight`;
+          mainValEl.innerHTML = `${isPos ? '+' : ''}${lotsValue.toLocaleString()} <span class="text-xs font-normal text-slate-400">張</span>`;
         }
-      });
+      };
+
+      updateCardLots(cards[0], f);
+      updateCardLots(cards[1], t);
+      updateCardLots(cards[2], d);
     }
 
-    // 刷新所有畫面元件
+    // 3. 更新頁尾狀態文字，取代「模擬教學用途」字樣
+    const footerNote = document.querySelector('footer p');
+    if (footerNote) {
+      footerNote.textContent = `※ 資料來源：臺灣證券交易所盤後公開資訊（交易日：${live.tradeDate || ''}｜系統更新：${live.updatedAt || ''}）。投資有風險，請審慎評估。`;
+    }
+
+    // 4. 重新渲染所有元件
     if (typeof renderRadarSignals === 'function') renderRadarSignals();
     if (typeof renderTopTables === 'function') renderTopTables();
     if (typeof runScreener === 'function') runScreener();
@@ -2135,12 +2136,8 @@
       const exists = STOCK_DATABASE.some(s => s.code === targetCode);
       renderStockDetail(exists ? targetCode : STOCK_DATABASE[0].code, false);
     }
-
-    if (typeof showToast === 'function' && live.tradeDate) {
-      showToast(`已載入 ${live.tradeDate} 盤後資料`);
-    }
   } catch (err) {
-    console.warn('載入 data/market_data.json 失敗，沿用內建資料:', err);
+    console.error('[ChipPilot] 同步資料發生錯誤:', err);
   }
 })();</script>
 </body>
