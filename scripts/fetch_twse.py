@@ -73,10 +73,68 @@ def fetch_stock_day_all():
     return price_map
 
 
+def fetch_taiex_summary():
+    """抓取證交所加權指數收盤、漲跌點數與漲跌幅"""
+    # 1. 優先嘗試 FMTQIK 每日市場成交資訊
+    try:
+        url = "https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK"
+        resp = requests.get(url, headers=HEADERS, timeout=15)
+        resp.raise_for_status()
+        rows = resp.json()
+        if isinstance(rows, list) and rows:
+            latest = rows[-1]
+            idx_val = parse_num(latest.get("TAIEX") or latest.get("ClosingPrice") or latest.get("Index"))
+            chg_raw = str(latest.get("Change") or "")
+            chg_val = parse_num(chg_raw)
+            if "-" in chg_raw:
+                chg_val = -abs(chg_val)
+            if idx_val > 0:
+                prev_val = idx_val - chg_val
+                pct_val = round((chg_val / prev_val * 100), 2) if prev_val > 0 else 0.0
+                return {
+                    "date": str(latest.get("Date") or ""),
+                    "index": round(idx_val, 2),
+                    "change": round(chg_val, 2),
+                    "changePct": pct_val,
+                }
+    except Exception as e:
+        print("FMTQIK 抓取加權指數失敗，改試備援:", e)
+
+    # 2. 備援嘗試 MI_INDEX 大盤統計資訊
+    try:
+        url_mi = "https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX"
+        resp_mi = requests.get(url_mi, headers=HEADERS, timeout=15)
+        resp_mi.raise_for_status()
+        rows_mi = resp_mi.json()
+        if isinstance(rows_mi, list):
+            for r in rows_mi:
+                idx_name = str(r.get("Index") or r.get("Name") or r.get("指數") or "")
+                if "發行量加權股價指數" in idx_name or "TAIEX" in idx_name.upper():
+                    idx_val = parse_num(r.get("ClosingIndex") or r.get("ClosingPrice") or r.get("收盤指數"))
+                    dir_text = str(r.get("Direction") or r.get("漲跌") or "")
+                    chg_val = parse_num(r.get("Change") or r.get("漲跌點數"))
+                    if "-" in dir_text or "跌" in dir_text:
+                        chg_val = -abs(chg_val)
+                    if idx_val > 0:
+                        prev_val = idx_val - chg_val
+                        pct_val = round((chg_val / prev_val * 100), 2) if prev_val > 0 else 0.0
+                        return {
+                            "date": str(r.get("Date") or ""),
+                            "index": round(idx_val, 2),
+                            "change": round(chg_val, 2),
+                            "changePct": pct_val,
+                        }
+    except Exception as e:
+        print("MI_INDEX 抓取加權指數失敗:", e)
+
+    return None
+
+
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     trade_date, t86 = find_latest_trading_data()
     price_map = fetch_stock_day_all()
+    taiex_summary = fetch_taiex_summary()
 
     prev_data = {}
     if os.path.exists(OUTPUT_FILE):
@@ -194,13 +252,14 @@ def main():
             "trust": tot_trust_lots,
             "dealer": tot_dealer_lots,
         },
+        "taiex": taiex_summary,
         "stocks": stocks,
     }
 
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
 
-    print(f"Saved {len(stocks)} stocks for trade date {trade_date}")
+    print(f"Saved {len(stocks)} stocks for trade date {trade_date}, taiex={taiex_summary}")
 
 
 if __name__ == "__main__":
